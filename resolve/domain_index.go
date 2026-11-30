@@ -3,7 +3,7 @@ package resolve
 import (
 	"strings"
 
-	"github.com/mythologyli/zju-connect/client"
+	"github.com/tiantian-org/linkhive/client"
 )
 
 type domainResourceEntry struct {

@@ -3,7 +3,7 @@ package easyconnect
 import (
 	"testing"
 
-	"github.com/mythologyli/zju-connect/client"
+	"github.com/tiantian-org/linkhive/client"
 )
 
 func TestParseResourcesPreservesMultipleRulesForDomain(t *testing.T) {

@@ -1,4 +1,4 @@
-# ZJU Connect
+# LinkHive
 
 > 🚫 **Disclaimer**
 >
@@ -8,34 +8,36 @@
 
 [中文](README.md) | English
 
-**This program is based on [EasierConnect](https://github.com/lyc8503/EasierConnect) (now Archived), thanks to the original author [lyc8503](https://github.com/lyc8503).**
+### About LinkHive
 
-**QQ group: 1037726410**, welcome to join the discussion.
+LinkHive is a multi-protocol VPN client core and desktop tool supporting Sangfor EasyConnect and aTrust. It keeps every feature of [zju-connect](https://github.com/mythologyli/zju-connect) and continues to evolve, shipping with the [VPN Hub desktop app](desktop/README.md) that aggregates multiple gateways into one application (independent proxy per instance + automatic PAC split routing).
+
+- Based on [zju-connect](https://github.com/mythologyli/zju-connect) (AGPL-3.0), which is based on [EasierConnect](https://github.com/lyc8503/EasierConnect) (now archived, thanks to the original author [lyc8503](https://github.com/lyc8503)).
+- This project is not affiliated with zju-connect, Zhejiang University, or Sangfor. All names and trademarks belong to their respective owners.
+- Please report issues via this repository's [Issues](https://github.com/tiantian-org/linkhive/issues).
+
+**Migrating from upstream zju-connect**: the executable is now named `linkhive` instead of `zju-connect`; the environment variable prefix is now `LINKHIVE_` instead of `ZJU_CONNECT_` (e.g. `ZJU_CONNECT_PASSWORD` → `LINKHIVE_PASSWORD`); command-line flag names and config keys are unchanged.
 
 ### Usage
 
 #### Use a GUI client
 
-+ If you are from ZJU:
-  + Windows users are recommended to use [ZJU Connect for Windows](https://github.com/mythologyli/zju-connect-for-Windows)
-  + Linux/macOS users can try the [EZ4Connect](https://github.com/chenx-dust/EZ4Connect) developed by [Chenx Dust](https://github.com/chenx-dust) (support aTrust) or the [hitsz-connect-verge](https://github.com/kowyo/hitsz-connect-verge) developed by [kowyo](https://github.com/kowyo)
-    Please set the server address to `rvpn.zju.edu.cn:443`
-+ If you are not from ZJU:
-
-  You can try the [EZ4Connect](https://github.com/chenx-dust/EZ4Connect) developed by [Chenx Dust](https://github.com/chenx-dust) (support aTrust) or the [hitsz-connect-verge](https://github.com/kowyo/hitsz-connect-verge) developed by [kowyo](https://github.com/kowyo)
++ Windows users can use the bundled [VPN Hub desktop app](desktop/README.md): multiple gateways at once, automatic PAC split routing, device fingerprint (HID) and TOTP support, powered by the `linkhive` core in this repository.
++ Linux/macOS users can try the [EZ4Connect](https://github.com/chenx-dust/EZ4Connect) developed by [Chenx Dust](https://github.com/chenx-dust) (support aTrust) or the [hitsz-connect-verge](https://github.com/kowyo/hitsz-connect-verge) developed by [kowyo](https://github.com/kowyo).
+  If you are a ZJU user, please set the server address to `rvpn.zju.edu.cn:443`.
 
 #### Run Directly
 
 ##### Using EasyConnect Protocol
 
 + If you are a ZJU user:
-  1. Download the latest version for your platform from the [Release](https://github.com/mythologyli/zju-connect/releases) page.
+  1. Download the latest version for your platform from the [Release](https://github.com/tiantian-org/linkhive/releases) page.
 
-  2. Taking macOS as an example, extract the executable file `zju-connect`
+  2. Taking macOS as an example, extract the executable file `linkhive`
 
-  3. macOS users need to remove security restrictions first. Run the following in your terminal: `sudo xattr -rd com.apple.quarantine zju-connect`
+  3. macOS users need to remove security restrictions first. Run the following in your terminal: `sudo xattr -rd com.apple.quarantine linkhive`
 
-  4. Run the command: `./zju-connect -protocol easyconnect -username <Account> -password <Password>`
+  4. Run the command: `./linkhive -protocol easyconnect -username <Account> -password <Password>`
 
   5. By default, port `1080` is the Socks5 proxy and port `1081` is the HTTP proxy. To change these ports, please refer to the parameter descriptions.
 
@@ -43,13 +45,13 @@
 
   The steps are the same as above, but try setting the running parameters as follows:
 
-  `./zju-connect -server <Server Address> -port <Server Port> -username xxx -password xxx -disable-zju-config -skip-domain-resource -remote-dns-server auto`
+  `./linkhive -server <Server Address> -port <Server Port> -username xxx -password xxx -disable-zju-config -skip-domain-resource -remote-dns-server auto`
 
   *For details, see this [link](https://github.com/Mythologyli/zju-connect/issues/65#issuecomment-2650185322).*
 
   If your server requires a graphic captcha, try setting the running parameters as follows:
 
-  `./zju-connect -server <Server Address> -port <Server Port> -username xxx -password xxx -disable-zju-config -skip-domain-resource -remote-dns-server auto -disable-multi-line -graph-code-file graph_code.jpg`
+  `./linkhive -server <Server Address> -port <Server Port> -username xxx -password xxx -disable-zju-config -skip-domain-resource -remote-dns-server auto -disable-multi-line -graph-code-file graph_code.jpg`
 
   When logging in, the captcha image will be saved to the `graph_code.jpg` file. Please check it and manually enter the captcha code.
 
@@ -57,14 +59,14 @@
 
 + If you are a ZJU user:
   Other steps are the same as the EasyConnect method, but set the running parameters to:
-  `./zju-connect -protocol atrust -username <Account> -password <Password> -client-data-file client_data.json`
+  `./linkhive -protocol atrust -username <Account> -password <Password> -client-data-file client_data.json`
   Then follow the on-screen prompts. If you do not want to save the login status, you can omit the `-client-data-file` parameter.
 
 + If you are a non-ZJU user:
   The steps are the same as for ZJU users; please specify the login protocol according to your situation.
   **How to determine the Login Domain and Protocol?**
 
-  1. Fetch available authentication methods: `./zju-connect -protocol atrust -server <Server Address> -port <Server Port> -auth-info`.
+  1. Fetch available authentication methods: `./linkhive -protocol atrust -server <Server Address> -port <Server Port> -auth-info`.
   2. Identify your parameters:
      The command will return a JSON array of available authentication methods. For example:
      ```json
@@ -83,7 +85,7 @@
 
 ### Warning
 
-1. When using other proxy tools with TUN mode enabled and zju-connect as a downstream proxy, please be sure to provide the correct network diversion rules, refer to [this issue](https://github.com/Mythologyli/zju-connect/issues/57)
+1. When using other proxy tools with TUN mode enabled and linkhive as a downstream proxy, please be sure to provide the correct network diversion rules, refer to [this issue](https://github.com/Mythologyli/zju-connect/issues/57)
 
 ### TUN mode precautions
 
@@ -107,11 +109,11 @@
 
 + `username`: Network account. For example: student ID
 
-+ `password`: Network account password. (Sensitive information is recommended to be provided via env `ZJU_CONNECT_PASSWORD`)
++ `password`: Network account password. (Sensitive information is recommended to be provided via env `LINKHIVE_PASSWORD`)
 
 + `graph-code-file`: Graphic captcha file path, default is empty. In aTrust mode, if set, the program will save the captcha image to this file and ask user to input the JSON in terminal.
 
-+ `totp-secret`: TOTP secret, can be used to automatically complete TOTP verification. If the server doesn't require TOTP or you want to manually enter the code, leave blank. (Sensitive information is recommended to be provided via env `ZJU_CONNECT_TOTP_SECRET`)
++ `totp-secret`: TOTP secret, can be used to automatically complete TOTP verification. If the server doesn't require TOTP or you want to manually enter the code, leave blank. (Sensitive information is recommended to be provided via env `LINKHIVE_TOTP_SECRET`)
 
 + `disable-remote-dns`: Disable remote DNS and use local DNS instead, generally no need to add this argument
 
@@ -175,7 +177,7 @@
 
 Configuration sources are merged with the precedence “built-in defaults < TOML file < environment variables < command-line flags”. Only explicitly supplied command-line flags override other sources; for example, `-tun-mode=false` disables a value enabled by the file or environment.
 
-Every configuration key can be set with an uppercase environment variable prefixed by `ZJU_CONNECT_`. For example, `server_address` maps to `ZJU_CONNECT_SERVER_ADDRESS`, and `tun_mode` maps to `ZJU_CONNECT_TUN_MODE`. Collection values use the same names and syntax as command-line flags, for example `ZJU_CONNECT_TCP_PORT_FORWARDING=127.0.0.1:9898-10.10.98.98:80`, `ZJU_CONNECT_CUSTOM_DNS=www.cc98.org:10.10.98.98`, and `ZJU_CONNECT_CUSTOM_PROXY_DOMAIN=nature.com,science.org`.
+Every configuration key can be set with an uppercase environment variable prefixed by `LINKHIVE_`. For example, `server_address` maps to `LINKHIVE_SERVER_ADDRESS`, and `tun_mode` maps to `LINKHIVE_TUN_MODE`. Collection values use the same names and syntax as command-line flags, for example `LINKHIVE_TCP_PORT_FORWARDING=127.0.0.1:9898-10.10.98.98:80`, `LINKHIVE_CUSTOM_DNS=www.cc98.org:10.10.98.98`, and `LINKHIVE_CUSTOM_PROXY_DOMAIN=nature.com,science.org`.
 
 The old `disable_zju_dns` and `zju_dns_server` names, including their command-line flags and environment variables, remain supported but are deprecated. Use `disable_remote_dns` and `remote_dns_server` instead.
 
@@ -183,7 +185,7 @@ The old `disable_zju_dns` and `zju_dns_server` names, including their command-li
 
 + `cert-file`: p12 certificate file path, if the server requires certificate verification, this parameter needs to be configured
 
-+ `cert-password`: Certificate password. (Sensitive information is recommended to be provided via env `ZJU_CONNECT_CERT_PASSWORD`)
++ `cert-password`: Certificate password. (Sensitive information is recommended to be provided via env `LINKHIVE_CERT_PASSWORD`)
 
 + `skip-domain-resource`: Do not use the domain resource provided by the server for split tunneling, generally no need to add this argument
 
@@ -203,7 +205,7 @@ The old `disable_zju_dns` and `zju_dns_server` names, including their command-li
 + `cas-ticket`: CAS verification ticket, defaults to empty, which triggers interactive verification.
 + `phone`: Phone number used for SMS verification code login.
 + `update-best-nodes-interval`: Interval for updating the optimal line automatically, in seconds, default is `300`. Set to `0` to disable automatic optimal line selection.
-+ `session-refresh-interval`: aTrust SID refresh interval in seconds, default `1800`. Set to `0` to disable periodic refresh. The TOML key is `session_refresh_interval`; the environment variable is `ZJU_CONNECT_SESSION_REFRESH_INTERVAL`.
++ `session-refresh-interval`: aTrust SID refresh interval in seconds, default `1800`. Set to `0` to disable periodic refresh. The TOML key is `session_refresh_interval`; the environment variable is `LINKHIVE_SESSION_REFRESH_INTERVAL`.
 + `auth-info`: Only get aTrust authentication information without logging in, generally no need to add this argument. Can be used to check supported authentication methods.
 + `trust-device`: Trust the current device (requires logged-in `-client-data-file`), does not start the tunnel.
 + `untrust-device`: Untrust the current device (requires logged-in `-client-data-file`), does not start the tunnel.
@@ -240,22 +242,14 @@ The old `disable_zju_dns` and `zju_dns_server` names, including their command-li
 
 #### To Do
 
-### Contributors
+### Acknowledgements
 
-<a href="https://github.com/mythologyli/zju-connect/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=mythologyli/zju-connect" />
-</a>
-
-### Thanks
++ [zju-connect](https://github.com/mythologyli/zju-connect): the upstream project of this repository
 
 + [EasierConnect](https://github.com/lyc8503/EasierConnect)
 
 + [socks2http](https://github.com/zenhack/socks2http)
 
-+ [![image](docs/yxvm.png)](https://yxvm.com/)
+### License
 
-  [NodeSupport](https://github.com/NodeSeekDev/NodeSupport) sponsored this project
-
-### Star History
-
-[![Star History Chart](https://api.star-history.com/image?repos=mythologyli/zju-connect&type=date&legend=top-left)](https://www.star-history.com/?repos=mythologyli%2Fzju-connect&type=date&legend=bottom-right)
+Licensed under [AGPL-3.0](LICENSE). If you distribute binaries or run this program as a network service, you must comply with the source-availability obligations of AGPL-3.0 and keep the attribution to the upstream projects.

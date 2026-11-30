@@ -1,0 +1,35 @@
+appId: cn.zhaojiale.vpnhub
+productName: VPN Hub
+copyright: Copyright © 2026 zhaojiale
+directories:
+  output: dist
+  buildResources: build
+files:
+  - src/**/*
+  - package.json
+extraResources:
+  - from: resources/bin/linkhive.exe
+    to: bin/linkhive.exe
+  - from: build/icon.png
+    to: icon.png
+asar: true
+asarUnpack:
+  - node_modules/koffi/**
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+  icon: build/icon.png
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 多VPN聚合助手
+  uninstallDisplayName: 多VPN聚合助手
+  artifactName: VPNHub-Setup-${version}.exe
+portable:
+  artifactName: VPNHub-${version}-portable.exe

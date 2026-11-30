@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mythologyli/zju-connect/internal/ping"
+	"github.com/tiantian-org/linkhive/internal/ping"
 )
 
 func TestParseResourceSeparatesWANAndLANNodes(t *testing.T) {

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mythologyli/zju-connect/dial"
+	"github.com/tiantian-org/linkhive/dial"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

@@ -20,8 +20,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/mythologyli/zju-connect/internal/zctcpip"
-	"github.com/mythologyli/zju-connect/log"
+	"github.com/tiantian-org/linkhive/internal/zctcpip"
+	"github.com/tiantian-org/linkhive/log"
 )
 
 const (
@@ -1073,7 +1073,7 @@ func authIPType(atype int) int {
 
 func langFromEnv(_ string) string {
 	lang := firstNonEmpty(
-		os.Getenv("ZJU_CONNECT_LANG"),
+		os.Getenv("LINKHIVE_LANG"),
 		os.Getenv("LC_ALL"),
 		os.Getenv("LC_MESSAGES"),
 		os.Getenv("LANG"),

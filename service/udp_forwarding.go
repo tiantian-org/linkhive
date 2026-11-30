@@ -12,9 +12,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/mythologyli/zju-connect/internal/hook_func"
-	"github.com/mythologyli/zju-connect/log"
-	"github.com/mythologyli/zju-connect/stack"
+	"github.com/tiantian-org/linkhive/internal/hook_func"
+	"github.com/tiantian-org/linkhive/log"
+	"github.com/tiantian-org/linkhive/stack"
 )
 
 const BufferSize = 40960

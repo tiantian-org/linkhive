@@ -4,7 +4,7 @@ import (
 	"context"
 	"net"
 
-	"github.com/mythologyli/zju-connect/resolve"
+	"github.com/tiantian-org/linkhive/resolve"
 	"inet.af/netaddr"
 )
 

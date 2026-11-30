@@ -10,7 +10,7 @@ import (
 	"net"
 	"time"
 
-	"github.com/mythologyli/zju-connect/log"
+	"github.com/tiantian-org/linkhive/log"
 )
 
 func parseIPAuthResponse(data []byte) error {

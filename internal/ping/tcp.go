@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mythologyli/zju-connect/client"
-	"github.com/mythologyli/zju-connect/log"
+	"github.com/tiantian-org/linkhive/client"
+	"github.com/tiantian-org/linkhive/log"
 )
 
 // TCPing ...

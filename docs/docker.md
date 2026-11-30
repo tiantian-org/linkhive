@@ -1,16 +1,16 @@
 ## Docker 运行
 
 ```zsh
-$ docker run -d --name zju-connect -v $PWD/config.toml:/home/nonroot/config.toml -p 1080:1080 -p 1081:1081 --restart unless-stopped mythologyli/zju-connect
+$ docker run -d --name linkhive -v $PWD/config.toml:/home/nonroot/config.toml -p 1080:1080 -p 1081:1081 --restart unless-stopped ghcr.io/tiantian-org/linkhive
 ```
 
 也可以使用 Docker Compose。创建 `docker-compose.yml` 文件，内容如下：
 
 ```yaml
 services:
-   zju-connect:
-      image: mythologyli/zju-connect
-      container_name: zju-connect
+   linkhive:
+      image: ghcr.io/tiantian-org/linkhive
+      container_name: linkhive
       restart: unless-stopped
       ports:
          - 1080:1080
@@ -19,19 +19,19 @@ services:
          - ./config.toml:/home/nonroot/config.toml
 ```
 
-另外，你还可以使用 [configs top-level elements](https://docs.docker.com/compose/compose-file/08-configs/) 将 zju-connect 的配置文件直接写入 docker-compose.yml，如下：
+另外，你还可以使用 [configs top-level elements](https://docs.docker.com/compose/compose-file/08-configs/) 将 linkhive 的配置文件直接写入 docker-compose.yml，如下：
 
 ```yaml
 services:
-   zju-connect:
-      container_name: zju-connect
-      image: mythologyli/zju-connect
+   linkhive:
+      container_name: linkhive
+      image: ghcr.io/tiantian-org/linkhive
       restart: unless-stopped
       ports: [1080:1080, 1081:1081]
-      configs: [{ source: zju-connect-config, target: /home/nonroot/config.toml }]
+      configs: [{ source: linkhive-config, target: /home/nonroot/config.toml }]
 
 configs:
-   zju-connect-config:
+   linkhive-config:
       content: |
          username = ""
          password = ""
@@ -50,33 +50,33 @@ aTrust 协议客户端需要在容器内持久化登录凭据（`client_data.jso
 
 ```
 services:
-   zju-connect:
-      container_name: zju-connect
-      image: mythologyli/zju-connect
+   linkhive:
+      container_name: linkhive
+      image: ghcr.io/tiantian-org/linkhive
       restart: unless-stopped
       ports:
          - 1080:1080
          - 1081:1081
       configs:
-         - source: zju-connect-config
+         - source: linkhive-config
            target: /home/nonroot/config.toml
       volumes:
-         - zju-connect-data:/home/nonroot/data
+         - linkhive-data:/home/nonroot/data
 configs:
-   zju-connect-config:
+   linkhive-config:
       content: |
          username = ""
          password = ""
          client_data_file = "/home/nonroot/data/client_data.json"
          # other configs ...
 volumes:
-   zju-connect-data:
+   linkhive-data:
 ```
 
 使用 aTrust 协议初次登录时需要人工验证，应当使用 `network_mode: host` 和交互模式临时运行：
 
 ```zsh
-docker compose run --rm -it zju-connect
+docker compose run --rm -it linkhive
 ```
 
 以下以 ZJU 服务端为例：
@@ -96,7 +96,7 @@ docker compose run --rm -it zju-connect
 
 ```
 2026/03/25 09:10:57 SMS message sent successfully: 验证码已发送到您的手机：***, 请查收！
-zju-connect-1  | 2026/03/25 09:11:50 Please enter the SMS verification code:
+linkhive-1  | 2026/03/25 09:11:50 Please enter the SMS verification code:
 ```
 
 出现上述提示后，请输入收到的短信验证码并回车。登录成功后会显示如下日志：

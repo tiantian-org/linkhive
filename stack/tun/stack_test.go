@@ -9,9 +9,9 @@ import (
 	"net"
 	"testing"
 
-	"github.com/mythologyli/zju-connect/client"
-	"github.com/mythologyli/zju-connect/client/atrust"
-	"github.com/mythologyli/zju-connect/internal/zctcpip"
+	"github.com/tiantian-org/linkhive/client"
+	"github.com/tiantian-org/linkhive/client/atrust"
+	"github.com/tiantian-org/linkhive/internal/zctcpip"
 	"gvisor.dev/gvisor/pkg/tcpip"
 	"gvisor.dev/gvisor/pkg/tcpip/stack"
 )

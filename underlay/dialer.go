@@ -10,9 +10,9 @@ import (
 	"time"
 
 	tun "github.com/mythologyli/sing-tun"
-	"github.com/mythologyli/zju-connect/internal/platformdialer"
-	"github.com/mythologyli/zju-connect/log"
 	"github.com/sagernet/sing/common/logger"
+	"github.com/tiantian-org/linkhive/internal/platformdialer"
+	"github.com/tiantian-org/linkhive/log"
 )
 
 // Dialer creates connections on the interface that was used to reach the VPN

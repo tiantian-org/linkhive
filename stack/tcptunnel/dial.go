@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net"
 
-	"github.com/mythologyli/zju-connect/resolve"
+	"github.com/tiantian-org/linkhive/resolve"
 )
 
 func (s *Stack) DialTCP(ctx context.Context, addr *net.TCPAddr) (net.Conn, error) {

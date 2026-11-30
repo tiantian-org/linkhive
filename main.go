@@ -15,22 +15,22 @@ import (
 	"time"
 
 	"github.com/containers/winquit/pkg/winquit"
-	"github.com/mythologyli/zju-connect/client"
-	atrustclient "github.com/mythologyli/zju-connect/client/atrust"
-	"github.com/mythologyli/zju-connect/client/atrust/auth"
-	easyconnectclient "github.com/mythologyli/zju-connect/client/easyconnect"
-	"github.com/mythologyli/zju-connect/configs"
-	"github.com/mythologyli/zju-connect/dial"
-	"github.com/mythologyli/zju-connect/internal/hook_func"
-	"github.com/mythologyli/zju-connect/internal/keylog"
-	"github.com/mythologyli/zju-connect/log"
-	"github.com/mythologyli/zju-connect/resolve"
-	"github.com/mythologyli/zju-connect/service"
-	"github.com/mythologyli/zju-connect/stack"
-	"github.com/mythologyli/zju-connect/stack/gvisor"
-	"github.com/mythologyli/zju-connect/stack/tcptunnel"
-	"github.com/mythologyli/zju-connect/stack/tun"
-	"github.com/mythologyli/zju-connect/underlay"
+	"github.com/tiantian-org/linkhive/client"
+	atrustclient "github.com/tiantian-org/linkhive/client/atrust"
+	"github.com/tiantian-org/linkhive/client/atrust/auth"
+	easyconnectclient "github.com/tiantian-org/linkhive/client/easyconnect"
+	"github.com/tiantian-org/linkhive/configs"
+	"github.com/tiantian-org/linkhive/dial"
+	"github.com/tiantian-org/linkhive/internal/hook_func"
+	"github.com/tiantian-org/linkhive/internal/keylog"
+	"github.com/tiantian-org/linkhive/log"
+	"github.com/tiantian-org/linkhive/resolve"
+	"github.com/tiantian-org/linkhive/service"
+	"github.com/tiantian-org/linkhive/stack"
+	"github.com/tiantian-org/linkhive/stack/gvisor"
+	"github.com/tiantian-org/linkhive/stack/tcptunnel"
+	"github.com/tiantian-org/linkhive/stack/tun"
+	"github.com/tiantian-org/linkhive/underlay"
 	"golang.org/x/crypto/pkcs12"
 	"inet.af/netaddr"
 )
@@ -44,7 +44,7 @@ func main() {
 
 	log.Init()
 
-	log.Println("Start ZJU Connect " + zjuConnectVersionString())
+	log.Println("Start LinkHive " + linkhiveVersionString())
 	if conf.DebugDump {
 		log.EnableDebug()
 	}

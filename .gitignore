@@ -23,3 +23,15 @@ go.work
 
 # Config file
 config.toml
+
+# Runtime outputs / credentials
+client_data.json
+graph_code.jpg
+*.log
+*.pcap
+
+# Desktop (Electron)
+desktop/node_modules/
+desktop/dist/
+desktop/dist-build*/
+desktop/resources/bin/

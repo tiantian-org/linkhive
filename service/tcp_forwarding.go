@@ -7,9 +7,9 @@ import (
 	"io"
 	"net"
 
-	"github.com/mythologyli/zju-connect/client"
-	"github.com/mythologyli/zju-connect/internal/hook_func"
-	"github.com/mythologyli/zju-connect/log"
+	"github.com/tiantian-org/linkhive/client"
+	"github.com/tiantian-org/linkhive/internal/hook_func"
+	"github.com/tiantian-org/linkhive/log"
 )
 
 func handleTCPForwardingRequest(dialContext client.DialContextFunc, conn net.Conn, remoteAddress string) {

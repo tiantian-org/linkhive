@@ -7,7 +7,7 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/mythologyli/zju-connect/log"
+	"github.com/tiantian-org/linkhive/log"
 )
 
 var enhancedAuthServices = map[string]struct{}{

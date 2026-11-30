@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mythologyli/zju-connect/client/authchallenge"
+	"github.com/tiantian-org/linkhive/client/authchallenge"
 )
 
 func TestBindAuthDeviceUsesStructuredChallengeResponse(t *testing.T) {

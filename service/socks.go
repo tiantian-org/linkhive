@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"net"
 
-	"github.com/mythologyli/zju-connect/dial"
-	"github.com/mythologyli/zju-connect/internal/hook_func"
-	"github.com/mythologyli/zju-connect/log"
-	"github.com/mythologyli/zju-connect/resolve"
 	"github.com/things-go/go-socks5"
+	"github.com/tiantian-org/linkhive/dial"
+	"github.com/tiantian-org/linkhive/internal/hook_func"
+	"github.com/tiantian-org/linkhive/log"
+	"github.com/tiantian-org/linkhive/resolve"
 )
 
 func ServeSocks5(bindAddr string, dialer *dial.Dialer, resolver *resolve.Resolver, user string, password string) {

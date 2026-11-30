@@ -12,9 +12,9 @@ import (
 	"syscall"
 
 	tun "github.com/mythologyli/sing-tun"
-	"github.com/mythologyli/zju-connect/client"
-	"github.com/mythologyli/zju-connect/internal/hook_func"
-	"github.com/mythologyli/zju-connect/log"
+	"github.com/tiantian-org/linkhive/client"
+	"github.com/tiantian-org/linkhive/internal/hook_func"
+	"github.com/tiantian-org/linkhive/log"
 )
 
 type Endpoint struct {

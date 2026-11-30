@@ -1,11 +1,11 @@
 version: '3'
 
 services:
-  zju-connect:
+  linkhive:
     build:
       context: .
-    image: zju-connect
-    container_name: zju-connect
+    image: linkhive
+    container_name: linkhive
     restart: unless-stopped
     ports:
       - 1080:1080

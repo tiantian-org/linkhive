@@ -6,8 +6,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/mythologyli/zju-connect/client/atrust/auth"
-	"github.com/mythologyli/zju-connect/log"
+	"github.com/tiantian-org/linkhive/client/atrust/auth"
+	"github.com/tiantian-org/linkhive/log"
 )
 
 func (c *Client) sessionSID() (string, error) {

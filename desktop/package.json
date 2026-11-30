@@ -1,0 +1,23 @@
+{
+  "name": "vpn-hub",
+  "productName": "VPN Hub",
+  "version": "0.2.1",
+  "description": "多 VPN 聚合助手（EasyConnect / aTrust 多实例 + PAC 自动分流）",
+  "author": "zhaojiale",
+  "license": "AGPL-3.0",
+  "main": "src/main/index.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test \"test/**/*.test.js\"",
+    "dist": "electron-builder --win nsis portable",
+    "dist:dir": "electron-builder --win dir"
+  },
+  "dependencies": {
+    "koffi": "^2.9.0"
+  },
+  "devDependencies": {
+    "electron": "^38.4.0",
+    "electron-builder": "^26.0.12",
+    "playwright-core": "^1.56.0"
+  }
+}

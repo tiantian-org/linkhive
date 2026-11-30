@@ -14,13 +14,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mythologyli/zju-connect/client"
-	"github.com/mythologyli/zju-connect/client/atrust/auth"
-	"github.com/mythologyli/zju-connect/client/authchallenge"
-	"github.com/mythologyli/zju-connect/internal/ipresource"
-	"github.com/mythologyli/zju-connect/internal/keylog"
-	"github.com/mythologyli/zju-connect/log"
-	"github.com/mythologyli/zju-connect/underlay"
+	"github.com/tiantian-org/linkhive/client"
+	"github.com/tiantian-org/linkhive/client/atrust/auth"
+	"github.com/tiantian-org/linkhive/client/authchallenge"
+	"github.com/tiantian-org/linkhive/internal/ipresource"
+	"github.com/tiantian-org/linkhive/internal/keylog"
+	"github.com/tiantian-org/linkhive/log"
+	"github.com/tiantian-org/linkhive/underlay"
 	"inet.af/netaddr"
 )
 

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mythologyli/zju-connect/client/atrust/auth"
+	"github.com/tiantian-org/linkhive/client/atrust/auth"
 )
 
 func TestSessionRefreshPublishesAndPersists(t *testing.T) {
@@ -149,7 +149,7 @@ func TestConcurrentSessionSIDReaders(t *testing.T) {
 }
 
 func TestSessionInvalidExits(t *testing.T) {
-	if mode := os.Getenv("ZJU_CONNECT_TEST_INVALID_SESSION"); mode != "" {
+	if mode := os.Getenv("LINKHIVE_TEST_INVALID_SESSION"); mode != "" {
 		parts := strings.Split(mode, ":")
 		payload := fmt.Sprintf(`{"code":%s,"message":"session rejected"}`, parts[1])
 		switch parts[0] {
@@ -174,7 +174,7 @@ func TestSessionInvalidExits(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestSessionInvalidExits$")
-			cmd.Env = append(os.Environ(), "ZJU_CONNECT_TEST_INVALID_SESSION="+mode)
+			cmd.Env = append(os.Environ(), "LINKHIVE_TEST_INVALID_SESSION="+mode)
 			output, err := cmd.CombinedOutput()
 			var exitErr *exec.ExitError
 			if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 || ctx.Err() != nil {

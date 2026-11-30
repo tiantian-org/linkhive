@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mythologyli/zju-connect/client"
-	"github.com/mythologyli/zju-connect/internal/ipresource"
-	"github.com/mythologyli/zju-connect/resolve"
+	"github.com/tiantian-org/linkhive/client"
+	"github.com/tiantian-org/linkhive/internal/ipresource"
+	"github.com/tiantian-org/linkhive/resolve"
 )
 
 func TestTCPTunnelReadDecodesDownstreamFramesAcrossBufferSizes(t *testing.T) {

@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/mythologyli/zju-connect/log"
 	"github.com/refraction-networking/utls"
+	"github.com/tiantian-org/linkhive/log"
 )
 
 // Sentinel errors representing semantically-meaningful sangfor cmd codes

@@ -5,8 +5,8 @@ import (
 	"net"
 	"testing"
 
-	"github.com/mythologyli/zju-connect/client"
-	"github.com/mythologyli/zju-connect/resolve"
+	"github.com/tiantian-org/linkhive/client"
+	"github.com/tiantian-org/linkhive/resolve"
 )
 
 func TestDialTCPAllowsTCPPrefL3FallbackInTCPOnlyMode(t *testing.T) {

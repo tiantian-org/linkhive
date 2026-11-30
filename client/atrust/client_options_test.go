@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mythologyli/zju-connect/underlay"
+	"github.com/tiantian-org/linkhive/underlay"
 )
 
 func TestNewClientMapsOptions(t *testing.T) {

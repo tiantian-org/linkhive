@@ -111,33 +111,33 @@ jobs:
           mkdir -p build_assets
           SHORT_SHA=$(git rev-parse --short HEAD)
           VERSION=dev
-          VERSION_FLAGS="-X main.zjuConnectVersion=${VERSION}"
+          VERSION_FLAGS="-X main.linkhiveVersion=${VERSION}"
           if [ "${{ github.event_name }}" = "release" ]; then
-            VERSION_FLAGS="-X main.zjuConnectVersion=${RELEASE_TAG}"
+            VERSION_FLAGS="-X main.linkhiveVersion=${RELEASE_TAG}"
           else
             VERSION_FLAGS="${VERSION_FLAGS} -X main.CommitID=${SHORT_SHA}"
           fi
-          go build -v -o build_assets/zju-connect -trimpath \
+          go build -v -o build_assets/linkhive -trimpath \
             -ldflags "-s -w -buildid= ${VERSION_FLAGS}" .
 
-      - name: Rename Windows zju-connect
+      - name: Rename Windows linkhive
         if: matrix.goos == 'windows'
         run: |
           cd ./build_assets || exit 1
-          mv zju-connect zju-connect.exe
+          mv linkhive linkhive.exe
 
       - name: Upload artifact
         if: github.event_name != 'release'
         uses: actions/upload-artifact@v4
         with:
-          name: zju-connect-${{ steps.get_filename.outputs.ASSET_NAME }}
+          name: linkhive-${{ steps.get_filename.outputs.ASSET_NAME }}
           path: build_assets/*
 
       - name: Create ZIP archive
         if: github.event_name == 'release' || (github.event_name == 'push' && contains(vars.NIGHTLY_RELEASE_ENABLED_BRANCHES, github.ref_name))
         run: |
           pushd build_assets || exit 1
-          zip -9vr ../zju-connect-$ASSET_NAME.zip .
+          zip -9vr ../linkhive-$ASSET_NAME.zip .
           popd || exit 1
 
       - name: Upload release binary
@@ -145,71 +145,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          gh release upload --clobber ${{ github.event_name == 'release' && github.event.release.tag_name || 'nightly' }} zju-connect-${{ steps.get_filename.outputs.ASSET_NAME }}.zip
-
-  update-aur:
-    if: github.event_name == 'release'
-    needs: build
-    runs-on: ubuntu-latest
-    permissions: {}
-    steps:
-      - name: Update AUR package
-        env:
-          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
-        run: |
-          set -euo pipefail
-
-          if [ -z "${AUR_SSH_PRIVATE_KEY}" ]; then
-            echo "::error::AUR_SSH_PRIVATE_KEY is not set"
-            exit 1
-          fi
-
-          TAG="${{ github.event.release.tag_name }}"
-          PKGVER="${TAG#v}"
-          PKGVER="${PKGVER//-/_}"
-
-          eval "$(ssh-agent -s)"
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
-          printf '%s\n' "${AUR_SSH_PRIVATE_KEY}" | tr -d '\r' | ssh-add -
-          ssh-keyscan aur.archlinux.org >> ~/.ssh/known_hosts
-
-          git clone ssh://aur@aur.archlinux.org/zju-connect-bin.git aur-package
-          cd aur-package
-
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-
-          OLD_PKGVER="$(grep -E '^pkgver=' PKGBUILD | cut -d= -f2-)"
-          OLD_PKGREL="$(grep -E '^pkgrel=' PKGBUILD | cut -d= -f2-)"
-          if [ "${OLD_PKGVER}" = "${PKGVER}" ]; then
-            PKGREL="$((OLD_PKGREL + 1))"
-          else
-            PKGREL=1
-          fi
-
-          sed -i "s/^pkgver=.*/pkgver=${PKGVER}/" PKGBUILD
-          sed -i "s/^pkgrel=.*/pkgrel=${PKGREL}/" PKGBUILD
-
-          docker run --rm -i -v "$PWD:/pkg" -w /pkg archlinux:base-devel bash <<'EOF'
-          set -euo pipefail
-          pkg_owner="$(stat -c '%u:%g' /pkg)"
-          trap 'chown -R "$pkg_owner" /pkg' EXIT
-          pacman -Sy --noconfirm pacman-contrib
-          useradd -m builder
-          chown -R builder:builder /pkg
-          su builder -c 'cd /pkg && updpkgsums && makepkg --printsrcinfo > .SRCINFO'
-          EOF
-
-          git diff --check
-          if git diff --quiet; then
-            echo "AUR package is already up to date."
-            exit 0
-          fi
-
-          git add PKGBUILD .SRCINFO
-          git commit -m "Update to ${TAG}"
-          git push
+          gh release upload --clobber ${{ github.event_name == 'release' && github.event.release.tag_name || 'nightly' }} linkhive-${{ steps.get_filename.outputs.ASSET_NAME }}.zip
 
   nightly:
     if: github.event_name != 'release' && github.event_name == 'push' && contains(vars.NIGHTLY_RELEASE_ENABLED_BRANCHES, github.ref_name)

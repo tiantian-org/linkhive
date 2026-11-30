@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'">
+  <title>VPN Hub - 多 VPN 聚合助手</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <aside id="sidebar">
+      <div class="sidebar-brand">
+        <img src="assets/icon.png" alt="">
+        <div>
+          <div class="brand-name">VPN Hub</div>
+          <div class="brand-sub">多 VPN 聚合助手</div>
+        </div>
+      </div>
+
+      <div class="sidebar-section">
+        <span>网关</span>
+        <button id="rail-add" class="link-btn">+ 添加</button>
+      </div>
+      <div id="rail-instances" class="sidebar-list"></div>
+
+      <div class="sidebar-actions">
+        <div class="side-big-actions">
+          <button id="rail-start-all" class="btn-dark">全部连接</button>
+          <button id="rail-stop-all" class="btn-dark">全部断开</button>
+        </div>
+        <button id="global-routing" class="side-row">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6 6h12M6 6l6 11M18 6l-6 11"/><circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="12" cy="18" r="2"/></svg>
+          <span class="side-label">全局分流</span>
+        </button>
+        <button id="proxy-toggle" class="side-row proxy-toggle" title="接管 / 恢复系统代理">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 3l7.5 3v5.4c0 4.6-3.1 7.7-7.5 9.6-4.4-1.9-7.5-5-7.5-9.6V6z"/></svg>
+          <span class="side-label">系统代理</span>
+          <span id="proxy-state" class="side-state">未接管</span>
+          <span id="proxy-dot" class="proxy-dot"></span>
+        </button>
+        <button id="rail-settings" class="side-row">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 12h2M10 12h10M4 17h10M18 17h2"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="17" r="2"/></svg>
+          <span class="side-label">设置</span>
+        </button>
+      </div>
+    </aside>
+
+    <main id="main">
+      <header id="main-head"></header>
+      <nav id="tabs">
+        <span id="tab-scope" class="tab-scope">实例</span>
+        <button class="tab" data-tab="overview">概览</button>
+        <button class="tab" data-tab="logs">日志</button>
+        <button class="tab" data-tab="routing">分流<span id="tab-overlap-badge" class="tab-badge" hidden></span></button>
+        <button class="tab" data-tab="settings">设置</button>
+      </nav>
+      <div id="content"></div>
+      <footer id="statusbar">
+        <span id="status-left"></span>
+        <span id="status-right"></span>
+      </footer>
+    </main>
+  </div>
+
+  <div id="toasts" class="toast-wrap"></div>
+
+  <dialog id="instance-dialog">
+    <form id="instance-form" method="dialog">
+      <div class="dlg-head">
+        <div class="dlg-title" id="instance-dialog-title">添加网关</div>
+        <button type="button" class="icon-btn" data-close-dialog="instance-dialog" title="关闭">✕</button>
+      </div>
+      <div class="dlg-body">
+        <input type="hidden" id="f-id">
+
+        <div class="field">
+          <label>常用网关</label>
+          <select id="f-preset"></select>
+          <div class="hint">选择后会自动填好地址；只需再填用户名和密码。</div>
+        </div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label>名称（可选）</label>
+            <input type="text" id="f-name" placeholder="默认按网关命名" maxlength="40">
+          </div>
+          <div class="field">
+            <label>服务器 / 登录地址</label>
+            <input type="text" id="f-server" placeholder="IP 或粘贴登录地址，如 219.143.209.243:8443" required>
+          </div>
+          <div class="field">
+            <label>用户名</label>
+            <input type="text" id="f-username" autocomplete="off">
+          </div>
+          <div class="field">
+            <label>密码</label>
+            <input type="password" id="f-password" autocomplete="new-password" placeholder="输入密码">
+          </div>
+        </div>
+
+        <details class="adv" id="adv-details">
+          <summary>高级选项（一般不用改）</summary>
+          <div class="form-grid">
+            <div class="field">
+              <label>协议</label>
+              <select id="f-protocol">
+                <option value="easyconnect">EasyConnect</option>
+                <option value="atrust">aTrust（零信任）</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>服务器端口（留空自动识别）</label>
+              <input type="number" id="f-server-port" min="1" max="65535" placeholder="自动">
+            </div>
+            <div class="field">
+              <label>SOCKS5 端口（留空自动分配）</label>
+              <input type="number" id="f-socks-port" min="1" max="65535" placeholder="自动">
+            </div>
+            <div class="field">
+              <label>HTTP 代理端口（留空自动分配）</label>
+              <input type="number" id="f-http-port" min="1" max="65535" placeholder="自动">
+            </div>
+            <div class="field">
+              <label>优先级（0-100，冲突时大者优先）</label>
+              <input type="number" id="f-priority" min="0" max="100" placeholder="50">
+            </div>
+            <div class="field">
+              <label>TOTP 动态令牌密钥（可选；留空则连接时弹窗输入动态口令）</label>
+              <input type="password" id="f-totp" autocomplete="new-password" placeholder="留空不修改">
+            </div>
+            <div class="field full">
+              <label>补充网段（每行一个 CIDR）</label>
+              <textarea id="f-extra-routes" placeholder="一般留空；aTrust 或资源缺失时再用&#10;10.40.10.0/24"></textarea>
+            </div>
+            <div class="field">
+              <label>手动会话 TWFID（验证码网关备用）</label>
+              <input type="password" id="f-twfid" autocomplete="new-password" placeholder="留空不修改">
+            </div>
+            <div class="field">
+              <label>绑定网卡（其他 VPN 冲突时用）</label>
+              <input type="text" id="f-bind-interface" placeholder="留空自动">
+            </div>
+            <div class="field" id="f-atrust-login-domain-wrap">
+              <label>aTrust 登录域</label>
+              <input type="text" id="f-login-domain" value="Radius">
+            </div>
+            <div class="field" id="f-atrust-auth-type-wrap">
+              <label>aTrust 认证类型</label>
+              <input type="text" id="f-auth-type" placeholder="留空自动">
+            </div>
+            <div class="field full">
+              <label>备注</label>
+              <input type="text" id="f-notes" maxlength="200">
+            </div>
+          </div>
+          <div class="adv-toggles">
+            <label class="check"><input type="checkbox" id="f-enabled" checked> 启用</label>
+            <label class="check"><input type="checkbox" id="f-autostart" checked> 应用启动时自动连接</label>
+          </div>
+          <div class="section-title" style="margin-top:14px">端口转发</div>
+          <div id="forward-list"></div>
+          <button type="button" class="btn small" id="btn-add-forward">+ 添加转发</button>
+        </details>
+      </div>
+      <div class="dlg-foot">
+        <button type="button" class="btn danger left" id="btn-delete-instance" hidden>删除</button>
+        <button type="button" class="btn" data-close-dialog="instance-dialog">取消</button>
+        <button type="submit" class="btn primary" id="btn-save-instance">保存并连接</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="auth-dialog">
+    <form id="auth-form" method="dialog">
+      <div class="dlg-head">
+        <div class="dlg-title" id="auth-title">动态口令验证</div>
+      </div>
+      <div class="dlg-body">
+        <p class="hint" id="auth-message">网关要求动态口令，请输入 OTP App 当前显示的验证码。</p>
+        <div class="field">
+          <label>动态口令</label>
+          <input type="text" id="auth-code" inputmode="numeric" autocomplete="one-time-code" maxlength="128" placeholder="请输入动态口令">
+        </div>
+        <p class="hint error" id="auth-error" hidden></p>
+      </div>
+      <div class="dlg-foot">
+        <button type="button" class="btn" id="auth-cancel">取消</button>
+        <button type="submit" class="btn primary" id="auth-submit">验证</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="pac-dialog">
+    <div class="dlg-head">
+      <div class="dlg-title">PAC 预览</div>
+      <button type="button" class="icon-btn" data-close-dialog="pac-dialog" title="关闭">✕</button>
+    </div>
+    <div class="dlg-body" style="padding:0">
+      <pre id="pac-preview" class="log-wrap" style="height:520px;border-radius:0"></pre>
+    </div>
+  </dialog>
+
+  <dialog id="diag-dialog">
+    <div class="dlg-head">
+      <div class="dlg-title">诊断包预览</div>
+      <button type="button" class="icon-btn" data-close-dialog="diag-dialog" title="关闭">✕</button>
+    </div>
+    <div class="dlg-body" style="padding:0">
+      <pre id="diag-preview" class="log-wrap" style="height:560px;border-radius:0"></pre>
+    </div>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>

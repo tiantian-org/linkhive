@@ -4,8 +4,8 @@ import (
 	"context"
 	"os/user"
 
-	"github.com/mythologyli/zju-connect/configs"
-	"github.com/mythologyli/zju-connect/log"
+	"github.com/tiantian-org/linkhive/configs"
+	"github.com/tiantian-org/linkhive/log"
 )
 
 func init() {

@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mythologyli/zju-connect/log"
 	"github.com/things-go/go-socks5/statute"
+	"github.com/tiantian-org/linkhive/log"
 )
 
 const (

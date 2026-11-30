@@ -1,4 +1,4 @@
-# ZJU Connect
+# LinkHive
 
 > 🚫 **免责声明**
 >
@@ -8,21 +8,23 @@
 
 中文 | [English](README_en.md)
 
-**本程序基于 [EasierConnect](https://github.com/lyc8503/EasierConnect)（现已停止维护）完成，感谢原作者 [lyc8503](https://github.com/lyc8503)。**
+### 关于 LinkHive
 
-**QQ 交流群：1037726410**，欢迎使用者加入交流。
+LinkHive 是一个多协议 VPN 客户端内核与桌面工具，支持深信服 EasyConnect 与 aTrust 协议。在保留 [zju-connect](https://github.com/mythologyli/zju-connect) 全部能力的基础上持续演进，并附带 [VPN Hub 桌面端](desktop/README.md)，把多个网关聚合到一个应用里（多实例独立代理 + PAC 自动分流）。
+
+- 本项目基于 [zju-connect](https://github.com/mythologyli/zju-connect)（AGPL-3.0）二次开发，上游基于 [EasierConnect](https://github.com/lyc8503/EasierConnect)（现已停止维护，感谢原作者 [lyc8503](https://github.com/lyc8503)）。
+- 本项目与上游 zju-connect、浙江大学、深信服均无隶属关系；相关名称与商标归各自权利人所有。
+- 问题反馈请使用本仓库的 [Issues](https://github.com/tiantian-org/linkhive/issues)。
+
+**从上游 zju-connect 迁移**：可执行文件名由 `zju-connect` 改为 `linkhive`；环境变量前缀由 `ZJU_CONNECT_` 改为 `LINKHIVE_`（如 `ZJU_CONNECT_PASSWORD` → `LINKHIVE_PASSWORD`）；命令行参数名与配置文件键名保持不变。
 
 ### 使用方法
 
 #### 使用 GUI 版客户端
 
-+ 如果你是来自 ZJU 的用户：
-  + Windows 用户推荐使用 [ZJU Connect for Windows](https://github.com/mythologyli/zju-connect-for-Windows)。
-  + Linux/macOS 用户可以尝试使用 [Chenx Dust](https://github.com/chenx-dust) 开发的客户端 [EZ4Connect](https://github.com/chenx-dust/EZ4Connect)（推荐，支持 aTrust 协议）或 [kowyo](https://github.com/kowyo) 开发的客户端 [hitsz-connect-verge](https://github.com/kowyo/hitsz-connect-verge)。
-    注意请设置服务器地址为 `rvpn.zju.edu.cn:443`。
-+ 如果你是非 ZJU 的用户：
-
-  可以尝试使用 [Chenx Dust](https://github.com/chenx-dust) 开发的客户端 [EZ4Connect](https://github.com/chenx-dust/EZ4Connect)（推荐，支持 aTrust 协议）或 [kowyo](https://github.com/kowyo) 开发的客户端 [hitsz-connect-verge](https://github.com/kowyo/hitsz-connect-verge)。
++ Windows 用户可直接使用本仓库自带的 [VPN Hub 桌面端](desktop/README.md)：多网关聚合、PAC 自动分流、设备特征码（HID）与 TOTP 支持，内置本项目的 `linkhive` 内核。
++ Linux/macOS 用户可以尝试 [Chenx Dust](https://github.com/chenx-dust) 开发的客户端 [EZ4Connect](https://github.com/chenx-dust/EZ4Connect)（支持 aTrust 协议）或 [kowyo](https://github.com/kowyo) 开发的客户端 [hitsz-connect-verge](https://github.com/kowyo/hitsz-connect-verge)。
+  如果你是 ZJU 用户，请将服务器地址设置为 `rvpn.zju.edu.cn:443`。
 
 #### 直接运行
 
@@ -30,13 +32,13 @@
 
 + 如果你是来自 ZJU 的用户：
 
-  1. 在 [Release](https://github.com/mythologyli/zju-connect/releases) 页面下载对应平台的最新版本。
+  1. 在 [Release](https://github.com/tiantian-org/linkhive/releases) 页面下载对应平台的最新版本。
 
-  2. 以 macOS 为例，解压出可执行文件 `zju-connect`。
+  2. 以 macOS 为例，解压出可执行文件 `linkhive`。
 
-  3. macOS 需要先解除安全限制。命令行运行：`sudo xattr -rd com.apple.quarantine zju-connect`。
+  3. macOS 需要先解除安全限制。命令行运行：`sudo xattr -rd com.apple.quarantine linkhive`。
 
-  4. 命令行运行：`./zju-connect -protocol easyconnect -username <上网账户> -password <密码>`。
+  4. 命令行运行：`./linkhive -protocol easyconnect -username <上网账户> -password <密码>`。
 
   5. 此时 `1080` 端口为 Socks5 代理，`1081` 端口为 HTTP 代理。如需更改默认端口，请参考参数说明。
 
@@ -44,11 +46,11 @@
 
   其他步骤与上述相同，运行参数请尝试设置为：
 
-  `./zju-connect -server <服务器地址> -port <服务器端口> -username xxx -password xxx -disable-zju-config -skip-domain-resource -remote-dns-server auto`
+  `./linkhive -server <服务器地址> -port <服务器端口> -username xxx -password xxx -disable-zju-config -skip-domain-resource -remote-dns-server auto`
 
   如果你的服务器需要输入图形验证码，运行参数请尝试设置为：
 
-  `./zju-connect -server <服务器地址> -port <服务器端口> -username xxx -password xxx -disable-zju-config -skip-domain-resource -remote-dns-server auto -disable-multi-line -graph-code-file graph_code.jpg`
+  `./linkhive -server <服务器地址> -port <服务器端口> -username xxx -password xxx -disable-zju-config -skip-domain-resource -remote-dns-server auto -disable-multi-line -graph-code-file graph_code.jpg`
 
   登录时会将图片保存至 `graph_code.jpg` 文件，请查看并手动输入验证码。
 
@@ -60,7 +62,7 @@
 
   其他步骤与 EasyConnect 相同，运行参数请设置为：
 
-  `./zju-connect -protocol atrust -username <上网账户> -password <密码> -client-data-file client_data.json`
+  `./linkhive -protocol atrust -username <上网账户> -password <密码> -client-data-file client_data.json`
 
   之后按照提示操作。如果你不希望保存登录状态，可以不填 `-client-data-file` 参数。
 
@@ -70,7 +72,7 @@
 
   **如何确定登录域及协议？**
 
-  1. 运行 `./zju-connect -protocol atrust -server <服务器地址> -port <服务器端口> -auth-info`。
+  1. 运行 `./linkhive -protocol atrust -server <服务器地址> -port <服务器端口> -auth-info`。
   2. 该命令会获取可用的认证方式，例如
      ```json
      [{"loginDomain":"Radius","authType":"auth/psw","authName":"上网账号","loginUrl":""},{"loginDomain":"local","authType":"auth/psw","authName":"IDC运维账号","loginUrl":""},{"loginDomain":"radius93482","authType":"auth/psw","authName":"INTL ID","loginUrl":""}]
@@ -88,7 +90,7 @@
 
 ### 警告
 
-1. 当使用其他开启了 TUN 模式的代理工具，同时配合 zju-connect 作为下游代理时，请注意务必提供正确的分流规则，参考[此 issue](https://github.com/Mythologyli/zju-connect/issues/57)
+1. 当使用其他开启了 TUN 模式的代理工具，同时配合 linkhive 作为下游代理时，请注意务必提供正确的分流规则，参考[此 issue](https://github.com/Mythologyli/zju-connect/issues/57)
 
 ### TUN 模式注意事项
 
@@ -112,11 +114,11 @@
 
 + `username`: 网络账户。例如：学号
 
-+ `password`: 网络账户密码（敏感信息建议使用环境变量 `ZJU_CONNECT_PASSWORD` 给定）
++ `password`: 网络账户密码（敏感信息建议使用环境变量 `LINKHIVE_PASSWORD` 给定）
 
 + `graph-code-file`: 图形验证码文件路径。默认为空。在 aTrust 模式下，留空时使用浏览器完成验证码，设置路径则登录时会将图形验证码保存至该文件，由用户手动输入 JSON
 
-+ `totp-secret`: TOTP 密钥，可用于自动完成 TOTP 验证。如服务端无需 TOTP 验证或希望手动输入验证码，可不填（敏感信息建议使用环境变量 `ZJU_CONNECT_TOTP_SECRET` 给定）
++ `totp-secret`: TOTP 密钥，可用于自动完成 TOTP 验证。如服务端无需 TOTP 验证或希望手动输入验证码，可不填（敏感信息建议使用环境变量 `LINKHIVE_TOTP_SECRET` 给定）
 
 + `disable-remote-dns`: 禁用远端 DNS 改用本地 DNS，一般不需要加此参数
 
@@ -180,7 +182,7 @@
 
 配置按“内置默认值 < TOML 配置文件 < 环境变量 < 命令行参数”的优先级合并。只有显式提供的命令行参数会覆盖其他来源，例如 `-tun-mode=false` 可以关闭配置文件或环境变量中启用的选项。
 
-配置项均可使用带 `ZJU_CONNECT_` 前缀的大写环境变量设置，例如 `server_address` 对应 `ZJU_CONNECT_SERVER_ADDRESS`，`tun_mode` 对应 `ZJU_CONNECT_TUN_MODE`。集合项使用与命令行参数相同的语法和名称，例如 `ZJU_CONNECT_TCP_PORT_FORWARDING=127.0.0.1:9898-10.10.98.98:80`、`ZJU_CONNECT_CUSTOM_DNS=www.cc98.org:10.10.98.98` 和 `ZJU_CONNECT_CUSTOM_PROXY_DOMAIN=nature.com,science.org`。
+配置项均可使用带 `LINKHIVE_` 前缀的大写环境变量设置，例如 `server_address` 对应 `LINKHIVE_SERVER_ADDRESS`，`tun_mode` 对应 `LINKHIVE_TUN_MODE`。集合项使用与命令行参数相同的语法和名称，例如 `LINKHIVE_TCP_PORT_FORWARDING=127.0.0.1:9898-10.10.98.98:80`、`LINKHIVE_CUSTOM_DNS=www.cc98.org:10.10.98.98` 和 `LINKHIVE_CUSTOM_PROXY_DOMAIN=nature.com,science.org`。
 
 旧名称 `disable_zju_dns`、`zju_dns_server` 及其命令行参数和环境变量仍然兼容，但已弃用；请改用 `disable_remote_dns` 和 `remote_dns_server`。
 
@@ -188,7 +190,7 @@
 
 + `cert-file`: p12 证书文件路径，如果服务器要求证书验证，需要配置此参数
 
-+ `cert-password`: 证书密码 (敏感信息建议使用环境变量 `ZJU_CONNECT_CERT_PASSWORD` 给定)
++ `cert-password`: 证书密码 (敏感信息建议使用环境变量 `LINKHIVE_CERT_PASSWORD` 给定)
 
 + `skip-domain-resource`: 不使用服务端下发的域名资源分流，一般不需要加此参数
 
@@ -258,22 +260,14 @@
 
 #### To Do
 
-### 贡献者
+### 致谢
 
-<a href="https://github.com/mythologyli/zju-connect/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=mythologyli/zju-connect" />
-</a>
-
-### 感谢
++ [zju-connect](https://github.com/mythologyli/zju-connect)：本项目的上游项目
 
 + [EasierConnect](https://github.com/lyc8503/EasierConnect)
 
 + [socks2http](https://github.com/zenhack/socks2http)
 
-+ [![image](docs/yxvm.png)](https://yxvm.com/)
+### 许可证
 
-  [NodeSupport](https://github.com/NodeSeekDev/NodeSupport) 赞助了本项目
-
-### Star History
-
-[![Star History Chart](https://api.star-history.com/image?repos=mythologyli/zju-connect&type=date&legend=top-left)](https://www.star-history.com/?repos=mythologyli%2Fzju-connect&type=date&legend=bottom-right)
+本项目按 [AGPL-3.0](LICENSE) 授权。二进制分发或网络服务部署时，请遵守 AGPL-3.0 的源码开放义务，并保留对上游项目的署名。

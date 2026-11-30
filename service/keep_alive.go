@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/mythologyli/zju-connect/dial"
-	"github.com/mythologyli/zju-connect/log"
-	"github.com/mythologyli/zju-connect/resolve"
+	"github.com/tiantian-org/linkhive/dial"
+	"github.com/tiantian-org/linkhive/log"
+	"github.com/tiantian-org/linkhive/resolve"
 )
 
 const (

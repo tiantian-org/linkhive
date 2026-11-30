@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mythologyli/zju-connect/underlay"
+	"github.com/tiantian-org/linkhive/underlay"
 )
 
 func TestInjectedUnderlayUsesManualInterfaceForHTTP(t *testing.T) {

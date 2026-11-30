@@ -12,7 +12,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/mythologyli/zju-connect/log"
+	"github.com/tiantian-org/linkhive/log"
 )
 
 type PasswordLogin struct {

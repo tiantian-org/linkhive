@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/mythologyli/zju-connect/log"
+	"github.com/tiantian-org/linkhive/log"
 )
 
 type QueryDeviceResult struct {

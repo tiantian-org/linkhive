@@ -5,10 +5,10 @@ import (
 	"net"
 	"testing"
 
-	"github.com/mythologyli/zju-connect/client"
-	"github.com/mythologyli/zju-connect/client/atrust"
-	"github.com/mythologyli/zju-connect/client/easyconnect"
-	"github.com/mythologyli/zju-connect/underlay"
+	"github.com/tiantian-org/linkhive/client"
+	"github.com/tiantian-org/linkhive/client/atrust"
+	"github.com/tiantian-org/linkhive/client/easyconnect"
+	"github.com/tiantian-org/linkhive/underlay"
 )
 
 type externalUnderlay struct{}

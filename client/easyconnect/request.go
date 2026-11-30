@@ -23,10 +23,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mythologyli/zju-connect/client/authchallenge"
-	"github.com/mythologyli/zju-connect/log"
 	"github.com/pquerna/otp/totp"
 	utls "github.com/refraction-networking/utls"
+	"github.com/tiantian-org/linkhive/client/authchallenge"
+	"github.com/tiantian-org/linkhive/log"
 )
 
 var errSMSRequired = errors.New("SMS code required")

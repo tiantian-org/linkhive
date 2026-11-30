@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mythologyli/zju-connect/client"
 	"github.com/patrickmn/go-cache"
+	"github.com/tiantian-org/linkhive/client"
 )
 
 var domainResourceMatchSink bool

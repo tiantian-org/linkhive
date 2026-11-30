@@ -16,17 +16,17 @@ import (
 	"github.com/knadh/koanf/providers/posflag"
 	"github.com/knadh/koanf/providers/structs"
 	"github.com/knadh/koanf/v2"
-	"github.com/mythologyli/zju-connect/client/atrust"
-	"github.com/mythologyli/zju-connect/configs"
 	"github.com/spf13/pflag"
+	"github.com/tiantian-org/linkhive/client/atrust"
+	"github.com/tiantian-org/linkhive/configs"
 )
 
-const envPrefix = "ZJU_CONNECT_"
+const envPrefix = "LINKHIVE_"
 
 var (
-	zjuConnectVersion = "dev"
-	CommitID          string
-	domainPattern     = regexp.MustCompile(`^[a-zA-Z\d-]+(\.[a-zA-Z\d-]+)*\.[a-zA-Z]{2,}$`)
+	linkhiveVersion = "dev"
+	CommitID        string
+	domainPattern   = regexp.MustCompile(`^[a-zA-Z\d-]+(\.[a-zA-Z\d-]+)*\.[a-zA-Z]{2,}$`)
 )
 
 type startupOptions struct {
@@ -72,15 +72,15 @@ var configAliases = []configAlias{
 	{"zju_dns_server", "remote_dns_server", "zju-dns-server", "remote-dns-server"},
 }
 
-func zjuConnectVersionString() string {
+func linkhiveVersionString() string {
 	if CommitID != "" {
-		return zjuConnectVersion + "-" + CommitID
+		return linkhiveVersion + "-" + CommitID
 	}
-	return zjuConnectVersion
+	return linkhiveVersion
 }
 
 func newFlagSet(defaults configs.Config) *pflag.FlagSet {
-	flags := pflag.NewFlagSet("zju-connect", pflag.ContinueOnError)
+	flags := pflag.NewFlagSet("linkhive", pflag.ContinueOnError)
 	flags.String("protocol", defaults.Protocol, "Protocol (easyconnect, atrust)")
 	flags.String("server", defaults.ServerAddress, "EasyConnect/aTrust server address")
 	flags.Int("port", defaults.ServerPort, "EasyConnect/aTrust port address")
@@ -118,7 +118,7 @@ func newFlagSet(defaults configs.Config) *pflag.FlagSet {
 	flags.String("secondary-dns-server", defaults.SecondaryDNSServer, "Secondary DNS server address")
 	flags.String("dns-server-bind", defaults.DNSServerBind, "The address DNS server listens on")
 	flags.String("local-dns-server", defaults.LocalDNSServer, "DNS server used to resolve the VPN server hostname")
-	flags.Bool("dns-hijack", defaults.DNSHijack, "Hijack DNS queries to ZJU Connect")
+	flags.Bool("dns-hijack", defaults.DNSHijack, "Hijack DNS queries to LinkHive")
 	flags.Bool("fake-ip", defaults.FakeIP, "Enable Fake IP for DNS hijack")
 	flags.String("graph-code-file", defaults.GraphCodeFile, "Graph Check Code File")
 	flags.String("bind-interface", defaults.BindInterface, "Bind VPN underlay connections to this network interface")
@@ -141,7 +141,7 @@ func newFlagSet(defaults configs.Config) *pflag.FlagSet {
 		flags.String(spec.FlagName, "", spec.Help)
 	}
 
-	flags.String("config", "", "Config file (can also be set with ZJU_CONNECT_CONFIG)")
+	flags.String("config", "", "Config file (can also be set with LINKHIVE_CONFIG)")
 	flags.Bool("version", false, "Show version")
 	flags.Bool("auth-info", false, "Fetch aTrust authentication information, but do not login")
 	flags.Bool("trust-device", false, "Trust the current device for aTrust, but do not connect")
@@ -431,7 +431,7 @@ func parsePortForwarding(network, value string) ([]configs.SinglePortForwarding,
 	for _, forwarding := range strings.Split(value, ",") {
 		addresses := strings.SplitN(forwarding, "-", 2)
 		if len(addresses) != 2 || addresses[0] == "" || addresses[1] == "" {
-			return nil, fmt.Errorf("ZJU Connect: wrong %s port forwarding format", network)
+			return nil, fmt.Errorf("LinkHive: wrong %s port forwarding format", network)
 		}
 		entries = append(entries, configs.SinglePortForwarding{
 			NetworkType:   network,
@@ -450,7 +450,7 @@ func parseCustomDNS(value string) ([]configs.SingleCustomDNS, error) {
 	for _, entry := range strings.Split(value, ",") {
 		parts := strings.SplitN(entry, ":", 2)
 		if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-			return nil, errors.New("ZJU Connect: wrong custom dns format")
+			return nil, errors.New("LinkHive: wrong custom dns format")
 		}
 		entries = append(entries, configs.SingleCustomDNS{HostName: parts[0], IP: parts[1]})
 	}
@@ -466,10 +466,10 @@ func parseProxyDomains(value string) []string {
 
 func zjuServerWorkaround(cfg *configs.Config) {
 	if cfg.Protocol == "atrust" && cfg.ServerAddress == "rvpn.zju.edu.cn" {
-		fmt.Println("ZJU Connect: set default aTrust server address to vpn.zju.edu.cn")
+		fmt.Println("LinkHive: set default aTrust server address to vpn.zju.edu.cn")
 		cfg.ServerAddress = "vpn.zju.edu.cn"
 	} else if cfg.Protocol == "easyconnect" && cfg.ServerAddress == "vpn.zju.edu.cn" {
-		fmt.Println("ZJU Connect: set default EasyConnect server address to rvpn.zju.edu.cn")
+		fmt.Println("LinkHive: set default EasyConnect server address to rvpn.zju.edu.cn")
 		cfg.ServerAddress = "rvpn.zju.edu.cn"
 	}
 }
@@ -483,26 +483,26 @@ func validateConfig(cfg configs.Config) error {
 	}
 	for _, forwarding := range cfg.PortForwardingList {
 		if forwarding.NetworkType == "" {
-			return errors.New("ZJU Connect: network type is not set")
+			return errors.New("LinkHive: network type is not set")
 		}
 		if forwarding.BindAddress == "" {
-			return errors.New("ZJU Connect: bind address is not set")
+			return errors.New("LinkHive: bind address is not set")
 		}
 		if forwarding.RemoteAddress == "" {
-			return errors.New("ZJU Connect: remote address is not set")
+			return errors.New("LinkHive: remote address is not set")
 		}
 	}
 	for _, entry := range cfg.CustomDNSList {
 		if entry.HostName == "" {
-			return errors.New("ZJU Connect: host name is not set")
+			return errors.New("LinkHive: host name is not set")
 		}
 		if entry.IP == "" {
-			return errors.New("ZJU Connect: IP is not set")
+			return errors.New("LinkHive: IP is not set")
 		}
 	}
 	for _, domain := range cfg.CustomProxyDomain {
 		if !domainPattern.MatchString(domain) {
-			return fmt.Errorf("ZJU Connect: %s is not a valid domain", domain)
+			return fmt.Errorf("LinkHive: %s is not a valid domain", domain)
 		}
 	}
 	return nil
@@ -511,7 +511,7 @@ func validateConfig(cfg configs.Config) error {
 func validateConnectConfig(cfg configs.Config) error {
 	if cfg.Protocol == "easyconnect" {
 		if (cfg.Username == "" || cfg.Password == "") && cfg.TwfID == "" {
-			return errors.New("ZJU Connect: missing required arguments")
+			return errors.New("LinkHive: missing required arguments")
 		}
 		return nil
 	}
@@ -527,7 +527,7 @@ func validateConnectConfig(cfg configs.Config) error {
 	}
 	debugCredentialsPresent := cfg.SID != "" && cfg.DeviceID != "" && cfg.ResourceFile != ""
 	if !primaryCredentialsPresent && !debugCredentialsPresent {
-		return errors.New("ZJU Connect: missing required arguments")
+		return errors.New("LinkHive: missing required arguments")
 	}
 	return nil
 }
@@ -543,7 +543,7 @@ func initialize(args []string) int {
 	}
 
 	if options.ShowVersion {
-		fmt.Printf("ZJU Connect %s\n", zjuConnectVersionString())
+		fmt.Printf("LinkHive %s\n", linkhiveVersionString())
 		return 0
 	}
 
@@ -596,7 +596,7 @@ func initialize(args []string) int {
 
 	if err := validateConnectConfig(conf); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		fmt.Fprintln(os.Stderr, "Please see: https://github.com/mythologyli/zju-connect")
+		fmt.Fprintln(os.Stderr, "Please see: https://github.com/tiantian-org/linkhive")
 		fmt.Fprintln(os.Stderr, "\nUsage:")
 		flags.PrintDefaults()
 		return 1

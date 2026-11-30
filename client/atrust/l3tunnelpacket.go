@@ -7,10 +7,10 @@ import (
 	"net"
 	"strings"
 
-	"github.com/mythologyli/zju-connect/client"
-	"github.com/mythologyli/zju-connect/internal/ipresource"
-	"github.com/mythologyli/zju-connect/internal/zctcpip"
-	"github.com/mythologyli/zju-connect/log"
+	"github.com/tiantian-org/linkhive/client"
+	"github.com/tiantian-org/linkhive/internal/ipresource"
+	"github.com/tiantian-org/linkhive/internal/zctcpip"
+	"github.com/tiantian-org/linkhive/log"
 )
 
 func (t *L3Tunnel) processIPV4(packet zctcpip.IPv4Packet) error {

@@ -1,9 +1,9 @@
 package tcptunnel
 
 import (
-	"github.com/mythologyli/zju-connect/client"
-	"github.com/mythologyli/zju-connect/internal/ippool"
-	"github.com/mythologyli/zju-connect/internal/zcdns"
+	"github.com/tiantian-org/linkhive/client"
+	"github.com/tiantian-org/linkhive/internal/ippool"
+	"github.com/tiantian-org/linkhive/internal/zcdns"
 )
 
 type Stack struct {

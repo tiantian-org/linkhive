@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	stackpkg "github.com/mythologyli/zju-connect/stack"
+	stackpkg "github.com/tiantian-org/linkhive/stack"
 )
 
 type udpForwardTestStack struct {

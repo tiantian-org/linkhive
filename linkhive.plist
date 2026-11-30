@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>io.github.tiantianorg.linkhive</string>
+	<key>Program</key>
+	<string>/usr/local/bin/linkhive</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/local/bin/linkhive</string>
+		<string>-username</string>
+		<string>your_username_for_vpn</string>
+		<string>-password</string>
+		<string>your_password_for_vpn</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>Disabled</key>
+	<false/>
+	<key>UserName</key>
+	<string>your_username_in_macos</string>
+	<key>GroupName</key>
+	<string>staff</string>
+	<key>StandardOutPath</key>
+	<string>the_output_path_for_debug</string>
+	<key>StandardErrorPath</key>
+	<string>the_error_path_for_debug</string>
+</dict>
+</plist>

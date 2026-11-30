@@ -5,7 +5,7 @@ import (
 	"net"
 	"testing"
 
-	"github.com/mythologyli/zju-connect/client"
+	"github.com/tiantian-org/linkhive/client"
 )
 
 func TestParseResourcePreservesMultipleRulesForDomain(t *testing.T) {

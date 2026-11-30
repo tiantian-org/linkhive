@@ -3,10 +3,10 @@ package mobile
 import (
 	"sync"
 
-	"github.com/mythologyli/zju-connect/client/easyconnect"
-	"github.com/mythologyli/zju-connect/log"
-	"github.com/mythologyli/zju-connect/stack/tun"
-	"github.com/mythologyli/zju-connect/underlay"
+	"github.com/tiantian-org/linkhive/client/easyconnect"
+	"github.com/tiantian-org/linkhive/log"
+	"github.com/tiantian-org/linkhive/stack/tun"
+	"github.com/tiantian-org/linkhive/underlay"
 )
 
 var vpnClient *easyconnect.Client

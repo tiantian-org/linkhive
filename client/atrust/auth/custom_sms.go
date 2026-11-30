@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/mythologyli/zju-connect/client/authchallenge"
-	"github.com/mythologyli/zju-connect/log"
+	"github.com/tiantian-org/linkhive/client/authchallenge"
+	"github.com/tiantian-org/linkhive/log"
 )
 
 func (s *Session) completeCustomSMS() (authStep, error) {

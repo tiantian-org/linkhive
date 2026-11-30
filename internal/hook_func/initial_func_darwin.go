@@ -9,8 +9,8 @@ import (
 	"os/user"
 	"strings"
 
-	"github.com/mythologyli/zju-connect/configs"
-	"github.com/mythologyli/zju-connect/log"
+	"github.com/tiantian-org/linkhive/configs"
+	"github.com/tiantian-org/linkhive/log"
 )
 
 // get all services and skip element contains "*"

@@ -9,11 +9,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/mythologyli/zju-connect/client"
-	"github.com/mythologyli/zju-connect/internal/ippool"
-	"github.com/mythologyli/zju-connect/log"
-	"github.com/mythologyli/zju-connect/stack"
 	"github.com/patrickmn/go-cache"
+	"github.com/tiantian-org/linkhive/client"
+	"github.com/tiantian-org/linkhive/internal/ippool"
+	"github.com/tiantian-org/linkhive/log"
+	"github.com/tiantian-org/linkhive/stack"
 )
 
 type Resolver struct {

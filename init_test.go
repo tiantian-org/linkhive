@@ -16,8 +16,8 @@ func TestSessionRefreshConfiguration(t *testing.T) {
 	}{
 		{"default", nil, nil, 1800},
 		{"file", []string{"--config", file}, nil, 900},
-		{"environment", []string{"--config", file}, []string{"ZJU_CONNECT_SESSION_REFRESH_INTERVAL=600"}, 600},
-		{"cli", []string{"--config", file, "-session-refresh-interval", "300"}, []string{"ZJU_CONNECT_SESSION_REFRESH_INTERVAL=600"}, 300},
+		{"environment", []string{"--config", file}, []string{"LINKHIVE_SESSION_REFRESH_INTERVAL=600"}, 600},
+		{"cli", []string{"--config", file, "-session-refresh-interval", "300"}, []string{"LINKHIVE_SESSION_REFRESH_INTERVAL=600"}, 300},
 		{"disabled", []string{"--config", file, "--session-refresh-interval=0"}, nil, 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -47,9 +47,9 @@ tun_mode = true
 		"--tun-mode=false",
 	}, func() []string {
 		return []string{
-			"ZJU_CONNECT_SERVER_ADDRESS=env.example.com",
-			"ZJU_CONNECT_SERVER_PORT=555",
-			"ZJU_CONNECT_USERNAME=env-user",
+			"LINKHIVE_SERVER_ADDRESS=env.example.com",
+			"LINKHIVE_SERVER_PORT=555",
+			"LINKHIVE_USERNAME=env-user",
 		}
 	})
 	if err != nil {
@@ -130,7 +130,7 @@ server_address = "vpn.example.com"
 `)
 
 	options, _, err := loadStartupOptions([]string{"--auth-info"}, func() []string {
-		return []string{"ZJU_CONNECT_CONFIG=" + configFile}
+		return []string{"LINKHIVE_CONFIG=" + configFile}
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -206,7 +206,7 @@ func TestUnknownConfigurationKeyIsRejected(t *testing.T) {
 	}
 
 	if _, _, err := loadStartupOptions(nil, func() []string {
-		return []string{"ZJU_CONNECT_SERVER_ADRESS=typo.example.com"}
+		return []string{"LINKHIVE_SERVER_ADRESS=typo.example.com"}
 	}); err == nil {
 		t.Fatal("unknown environment key was accepted")
 	}
@@ -228,8 +228,8 @@ func TestLegacyRemoteDNSNamesRemainSupported(t *testing.T) {
 		{
 			name: "environment",
 			environ: []string{
-				"ZJU_CONNECT_DISABLE_ZJU_DNS=true",
-				"ZJU_CONNECT_ZJU_DNS_SERVER=192.0.2.2",
+				"LINKHIVE_DISABLE_ZJU_DNS=true",
+				"LINKHIVE_ZJU_DNS_SERVER=192.0.2.2",
 			},
 			wantDNS: "192.0.2.2",
 		},
@@ -290,8 +290,8 @@ zju_dns_server = "192.0.2.1"
 		"--remote-dns-server", "192.0.2.3",
 	}, func() []string {
 		return []string{
-			"ZJU_CONNECT_DISABLE_REMOTE_DNS=true",
-			"ZJU_CONNECT_ZJU_DNS_SERVER=192.0.2.2",
+			"LINKHIVE_DISABLE_REMOTE_DNS=true",
+			"LINKHIVE_ZJU_DNS_SERVER=192.0.2.2",
 		}
 	})
 	if err != nil {
@@ -308,10 +308,10 @@ zju_dns_server = "192.0.2.1"
 func TestEnvironmentCollectionsUseCLISyntax(t *testing.T) {
 	options, _, err := loadStartupOptions(nil, func() []string {
 		return []string{
-			"ZJU_CONNECT_TCP_PORT_FORWARDING=127.0.0.1:2-10.0.0.2:2",
-			"ZJU_CONNECT_UDP_PORT_FORWARDING=127.0.0.1:3-10.0.0.3:3",
-			"ZJU_CONNECT_CUSTOM_PROXY_DOMAIN=one.example.com,two.example.com",
-			"ZJU_CONNECT_CUSTOM_DNS=host.example.com:192.0.2.1",
+			"LINKHIVE_TCP_PORT_FORWARDING=127.0.0.1:2-10.0.0.2:2",
+			"LINKHIVE_UDP_PORT_FORWARDING=127.0.0.1:3-10.0.0.3:3",
+			"LINKHIVE_CUSTOM_PROXY_DOMAIN=one.example.com,two.example.com",
+			"LINKHIVE_CUSTOM_DNS=host.example.com:192.0.2.1",
 		}
 	})
 	if err != nil {
@@ -334,9 +334,9 @@ func TestCLICollectionsOverrideEnvironmentCollections(t *testing.T) {
 		"--custom-proxy-domain", "cli.example.com",
 	}, func() []string {
 		return []string{
-			"ZJU_CONNECT_TCP_PORT_FORWARDING=127.0.0.1:2-10.0.0.2:2",
-			"ZJU_CONNECT_UDP_PORT_FORWARDING=127.0.0.1:3-10.0.0.3:3",
-			"ZJU_CONNECT_CUSTOM_PROXY_DOMAIN=env.example.com",
+			"LINKHIVE_TCP_PORT_FORWARDING=127.0.0.1:2-10.0.0.2:2",
+			"LINKHIVE_UDP_PORT_FORWARDING=127.0.0.1:3-10.0.0.3:3",
+			"LINKHIVE_CUSTOM_PROXY_DOMAIN=env.example.com",
 		}
 	})
 	if err != nil {

@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/mythologyli/zju-connect/client/authchallenge"
+	"github.com/tiantian-org/linkhive/client/authchallenge"
 )
 
 func TestInteractiveCASUsesExternalLoginChallenge(t *testing.T) {

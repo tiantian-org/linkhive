@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mythologyli/zju-connect/internal/zctcpip"
+	"github.com/tiantian-org/linkhive/internal/zctcpip"
 )
 
 const (

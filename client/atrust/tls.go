@@ -7,7 +7,7 @@ import (
 	"io"
 	"net"
 
-	"github.com/mythologyli/zju-connect/client"
+	"github.com/tiantian-org/linkhive/client"
 )
 
 func tlsConfig(config *tls.Config, keyLogWriter io.Writer) *tls.Config {

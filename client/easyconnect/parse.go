@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"github.com/beevik/etree"
-	"github.com/mythologyli/zju-connect/client"
-	"github.com/mythologyli/zju-connect/log"
+	"github.com/tiantian-org/linkhive/client"
+	"github.com/tiantian-org/linkhive/log"
 	"inet.af/netaddr"
 )
 

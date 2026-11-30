@@ -6,9 +6,9 @@ import (
 	"net"
 
 	"github.com/miekg/dns"
-	"github.com/mythologyli/zju-connect/internal/hook_func"
-	"github.com/mythologyli/zju-connect/log"
-	"github.com/mythologyli/zju-connect/resolve"
+	"github.com/tiantian-org/linkhive/internal/hook_func"
+	"github.com/tiantian-org/linkhive/log"
+	"github.com/tiantian-org/linkhive/resolve"
 )
 
 type DNSServer struct {

@@ -1,4 +1,4 @@
-module github.com/mythologyli/zju-connect
+module github.com/tiantian-org/linkhive
 
 go 1.25.6
 

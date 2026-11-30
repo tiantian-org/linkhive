@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mythologyli/zju-connect/client"
-	"github.com/mythologyli/zju-connect/internal/ping"
+	"github.com/tiantian-org/linkhive/client"
+	"github.com/tiantian-org/linkhive/internal/ping"
 )
 
 const pingNum = 3
