@@ -2,7 +2,6 @@ package atrust
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -680,7 +679,10 @@ func defaultEnv(info clientInfo) *trustEnv {
 	procPath := "/usr/bin/zju-connect"
 	procName := "zju-connect"
 	fingerprint := fmt.Sprintf("%X", sha256.Sum256([]byte(procPath)))
-	platform := strings.Title(runtime.GOOS)
+	platform := runtime.GOOS
+	if platform != "" {
+		platform = strings.ToUpper(platform[:1]) + platform[1:]
+	}
 	if platform == "Darwin" {
 		platform = "macOS"
 	}
@@ -696,28 +698,6 @@ func defaultEnv(info clientInfo) *trustEnv {
 	env.Application.Runtime.Process.SecurityEnv = "normal"
 	env.Application.Runtime.ProcessTrusted = "TRUSTED"
 	return &env
-}
-
-func encodeMeta(meta packetMeta) ([]byte, error) {
-	srcIP := meta.srcIP.To4()
-	dstIP := meta.dstIP.To4()
-	if meta.atype == 4 && (srcIP == nil || dstIP == nil) {
-		return nil, fmt.Errorf("invalid ipv4 addr")
-	}
-
-	buf := bytes.NewBuffer(nil)
-	buf.WriteByte(byte(meta.atype))
-	buf.WriteByte(byte(meta.proto))
-	if meta.atype == 4 {
-		buf.Write(srcIP)
-		buf.Write(dstIP)
-	} else {
-		buf.Write(meta.srcIP.To16())
-		buf.Write(meta.dstIP.To16())
-	}
-	_ = binary.Write(buf, binary.BigEndian, meta.srcPort)
-	_ = binary.Write(buf, binary.BigEndian, meta.dstPort)
-	return buf.Bytes(), nil
 }
 
 func getDataPayload(token string, packet []byte) *dataFrame {
@@ -820,54 +800,6 @@ func splitIncomingIPPackets(stream []byte) ([][]byte, []byte, error) {
 		stream = stream[packetLen:]
 	}
 	return packets, nil, nil
-}
-
-func parseDataMeta(payload []byte) (packetMeta, int, error) {
-	if len(payload) < 1 {
-		return packetMeta{}, 0, fmt.Errorf("payload too short for meta")
-	}
-	metaLen := int(payload[0])
-	if metaLen == 0 {
-		return packetMeta{}, 0, fmt.Errorf("meta length is zero")
-	}
-	if len(payload) < 1+metaLen {
-		return packetMeta{}, metaLen, fmt.Errorf("payload meta overflow")
-	}
-	metaBytes := payload[1 : 1+metaLen]
-	meta, err := decodeMeta(metaBytes)
-	return meta, metaLen, err
-}
-
-func decodeMeta(metaBytes []byte) (packetMeta, error) {
-	if len(metaBytes) < 2 {
-		return packetMeta{}, fmt.Errorf("meta too short")
-	}
-	meta := packetMeta{
-		atype: int(metaBytes[0]),
-		proto: int(metaBytes[1]),
-	}
-	offset := 2
-	if meta.atype == 4 {
-		if len(metaBytes) < offset+8+4 {
-			return packetMeta{}, fmt.Errorf("meta ipv4 too short")
-		}
-		meta.srcIP = net.IPv4(metaBytes[offset], metaBytes[offset+1], metaBytes[offset+2], metaBytes[offset+3])
-		offset += 4
-		meta.dstIP = net.IPv4(metaBytes[offset], metaBytes[offset+1], metaBytes[offset+2], metaBytes[offset+3])
-		offset += 4
-	} else {
-		if len(metaBytes) < offset+32+4 {
-			return packetMeta{}, fmt.Errorf("meta ipv6 too short")
-		}
-		meta.srcIP = net.IP(metaBytes[offset : offset+16])
-		offset += 16
-		meta.dstIP = net.IP(metaBytes[offset : offset+16])
-		offset += 16
-	}
-	meta.srcPort = binary.BigEndian.Uint16(metaBytes[offset : offset+2])
-	offset += 2
-	meta.dstPort = binary.BigEndian.Uint16(metaBytes[offset : offset+2])
-	return meta, nil
 }
 
 func formatMeta(meta packetMeta) string {

@@ -1484,7 +1484,8 @@ func TestAuthServerBusyWaitsBeforeRetry(t *testing.T) {
 	if _, err := manager.cachePacket(ct, packetMeta{key: ct.key}, []byte{1}); err != nil {
 		t.Fatal(err)
 	}
-	jobs, _ := manager.nextAuthBatch(defaultAuthBatchSize)
+	var jobs []conntrackAuthJob
+	_, _ = manager.nextAuthBatch(defaultAuthBatchSize)
 	manager.markAuthSent(ct.authID, now.Add(defaultAuthTimeout))
 	conn := &l3TunnelConn{closeCh: make(chan struct{}), authWake: make(chan struct{}, 1), conntrackMgr: manager}
 	response, err := json.Marshal(authResponseIP{

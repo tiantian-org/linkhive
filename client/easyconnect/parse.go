@@ -168,7 +168,12 @@ func (c *Client) parseResources(resources string) error {
 					host = strings.Split(host, "/")[0]
 					host = strings.ReplaceAll(host, "*", "")
 					if strings.Contains(host, ":") {
-						host, hostPort, err = net.SplitHostPort(host)
+						h, p, splitErr := net.SplitHostPort(host)
+						if splitErr != nil {
+							log.DebugPrintf("Invalid host:port: %s", host)
+							continue
+						}
+						host, hostPort = h, p
 					}
 					ipMin = net.ParseIP(host)
 					if ipMin == nil {

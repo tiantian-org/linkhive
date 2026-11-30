@@ -69,6 +69,9 @@ func NewL3Tunnel(aTrustClient *Client) (*L3Tunnel, error) {
 	}
 
 	ipResources, err := aTrustClient.IPResources()
+	if err != nil {
+		log.DebugPrintf("aTrust IP resources unavailable: %v", err)
+	}
 	if ipResources == nil {
 		ipResources = []client.IPResource{}
 	}

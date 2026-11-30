@@ -404,14 +404,6 @@ func (m *conntrackMgr) retryAuth(authID uint64, delay time.Duration) bool {
 	return true
 }
 
-func (m *conntrackMgr) remove(key string) {
-	m.mu.Lock()
-	if ct := m.byKey[key]; ct != nil {
-		m.removeLocked(ct, errConntrackEvicted)
-	}
-	m.mu.Unlock()
-}
-
 func (m *conntrackMgr) removeExpired() {
 	m.mu.Lock()
 	m.removeExpiredLocked(m.now())

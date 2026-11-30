@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"io/ioutil"
 	"net"
 	"net/http"
 	"net/http/httptrace"
@@ -56,7 +55,7 @@ func (ping *HTTPing) Start() <-chan struct{} {
 					fmt.Printf("Ping %s - failed: %s\n", ping.target, err)
 				} else {
 					defer resp.Body.Close()
-					length, _ := io.Copy(ioutil.Discard, resp.Body)
+					length, _ := io.Copy(io.Discard, resp.Body)
 					fmt.Printf("Ping %s(%s) - %s is open - time=%s method=%s status=%d bytes=%d\n", ping.target, remoteAddr, ping.target.Protocol, duration, ping.Method, resp.StatusCode, length)
 					if ping.result.MinDuration == 0 {
 						ping.result.MinDuration = duration
@@ -97,10 +96,10 @@ func (ping HTTPing) ping() (time.Duration, *http.Response, net.Addr, error) {
 		body = bytes.NewBufferString("{}")
 	}
 	req, err := http.NewRequest(ping.Method, ping.target.String(), body)
-	req.Header.Set(http.CanonicalHeaderKey("User-Agent"), "tcping")
 	if err != nil {
 		return 0, nil, nil, err
 	}
+	req.Header.Set("User-Agent", "tcping")
 	var remoteAddr net.Addr
 	trace := &httptrace.ClientTrace{
 		GotConn: func(connInfo httptrace.GotConnInfo) {

@@ -19,5 +19,4 @@ func init() {
 		}
 		return nil
 	})
-	//RegisterInitialFunc("check bind port", checkBindPortLegal) // TODO: figure out whether to check port or not
 }

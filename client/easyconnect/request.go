@@ -633,8 +633,6 @@ func (c *Client) requestToken() error {
 
 	c.token = (*[48]byte)([]byte(sessionID[:31] + "\x00" + c.twfID))
 
-	log.Printf("Token: %s", hex.EncodeToString(c.token[:]))
-
 	return nil
 }
 
