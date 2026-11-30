@@ -1,4 +1,6 @@
-# LinkHive
+# VPN Hub
+
+> 多 VPN 聚合桌面端 · 内置 LinkHive 内核（深信服 EasyConnect / aTrust）
 
 > 🚫 **免责声明**
 >
@@ -8,23 +10,27 @@
 
 中文 | [English](README_en.md)
 
-### 关于 LinkHive
+### 关于 VPN Hub
 
-LinkHive 是一个多协议 VPN 客户端内核与桌面工具，支持深信服 EasyConnect 与 aTrust 协议。在保留 [zju-connect](https://github.com/mythologyli/zju-connect) 全部能力的基础上持续演进，并附带 [VPN Hub 桌面端](desktop/README.md)，把多个网关聚合到一个应用里（多实例独立代理 + PAC 自动分流）。
+VPN Hub 是一个 Windows 桌面应用：把多个 EasyConnect / aTrust 网关聚合到一个应用里——每个网关一个独立代理进程（只监听 `127.0.0.1`），按登录后返回的内网资源自动生成 PAC，浏览器与系统自动分流。不用装多个客户端，也不用手动切代理。
 
-- 本项目基于 [zju-connect](https://github.com/mythologyli/zju-connect)（AGPL-3.0）二次开发，上游基于 [EasierConnect](https://github.com/lyc8503/EasierConnect)（现已停止维护，感谢原作者 [lyc8503](https://github.com/lyc8503)）。
+- **下载**：Release 页面获取 `VPNHub-Setup-x.y.z.exe`（安装版）或 `VPNHub-x.y.z-portable.exe`（绿色版）
+- **详细文档**：[desktop/README.md](desktop/README.md)（快速上手、HID 设备特征码、端口转发、诊断包等）
+- **系统要求**：Windows 10 1803+ / Windows 11，x64
+
+> 仅限在你有合法授权的网络与账号上使用。使用第三方客户端可能不符合单位网络管理规定，请自行评估。
+
+### LinkHive 内核（命令行）
+
+VPN Hub 内置的代理内核 `linkhive.exe` 由本仓库源码构建，也可独立运行：支持 EasyConnect / aTrust 双协议，覆盖 Windows / Linux / macOS / Android / Docker / OpenWrt，提供 SOCKS5、HTTP、Shadowsocks、端口转发、TUN 等能力。内核在 [zju-connect](https://github.com/mythologyli/zju-connect)（AGPL-3.0）基础上持续演进，上游又基于 [EasierConnect](https://github.com/lyc8503/EasierConnect)（现已停止维护，感谢原作者 [lyc8503](https://github.com/lyc8503)）。
+
 - 本项目与上游 zju-connect、浙江大学、深信服均无隶属关系；相关名称与商标归各自权利人所有。
 - 问题反馈请使用本仓库的 [Issues](https://github.com/tiantian-org/linkhive/issues)。
+- Linux/macOS 图形客户端可尝试 [EZ4Connect](https://github.com/chenx-dust/EZ4Connect)（支持 aTrust）或 [hitsz-connect-verge](https://github.com/kowyo/hitsz-connect-verge)；ZJU 用户请将服务器地址设为 `rvpn.zju.edu.cn:443`。
 
 **从上游 zju-connect 迁移**：可执行文件名由 `zju-connect` 改为 `linkhive`；环境变量前缀由 `ZJU_CONNECT_` 改为 `LINKHIVE_`（如 `ZJU_CONNECT_PASSWORD` → `LINKHIVE_PASSWORD`）；命令行参数名与配置文件键名保持不变。
 
 ### 使用方法
-
-#### 使用 GUI 版客户端
-
-+ Windows 用户可直接使用本仓库自带的 [VPN Hub 桌面端](desktop/README.md)：多网关聚合、PAC 自动分流、设备特征码（HID）与 TOTP 支持，内置本项目的 `linkhive` 内核。
-+ Linux/macOS 用户可以尝试 [Chenx Dust](https://github.com/chenx-dust) 开发的客户端 [EZ4Connect](https://github.com/chenx-dust/EZ4Connect)（支持 aTrust 协议）或 [kowyo](https://github.com/kowyo) 开发的客户端 [hitsz-connect-verge](https://github.com/kowyo/hitsz-connect-verge)。
-  如果你是 ZJU 用户，请将服务器地址设置为 `rvpn.zju.edu.cn:443`。
 
 #### 直接运行
 

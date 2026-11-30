@@ -1,4 +1,6 @@
-# LinkHive
+# VPN Hub
+
+> Multi-VPN desktop aggregator · bundled with the LinkHive core (Sangfor EasyConnect / aTrust)
 
 > 🚫 **Disclaimer**
 >
@@ -8,23 +10,27 @@
 
 [中文](README.md) | English
 
-### About LinkHive
+### About VPN Hub
 
-LinkHive is a multi-protocol VPN client core and desktop tool supporting Sangfor EasyConnect and aTrust. It keeps every feature of [zju-connect](https://github.com/mythologyli/zju-connect) and continues to evolve, shipping with the [VPN Hub desktop app](desktop/README.md) that aggregates multiple gateways into one application (independent proxy per instance + automatic PAC split routing).
+VPN Hub is a Windows desktop app that aggregates multiple EasyConnect / aTrust gateways into one application: each gateway gets its own local proxy process (listening on `127.0.0.1` only), and a PAC file is generated from the intranet resources returned after login so browsers and the system split traffic automatically. No more installing several clients or switching proxies by hand.
 
-- Based on [zju-connect](https://github.com/mythologyli/zju-connect) (AGPL-3.0), which is based on [EasierConnect](https://github.com/lyc8503/EasierConnect) (now archived, thanks to the original author [lyc8503](https://github.com/lyc8503)).
+- **Download**: grab `VPNHub-Setup-x.y.z.exe` (installer) or `VPNHub-x.y.z-portable.exe` (portable) from Releases
+- **Documentation**: [desktop/README.md](desktop/README.md) (quick start, HID device fingerprint, port forwarding, diagnostics bundle, etc.)
+- **Requirements**: Windows 10 1803+ / Windows 11, x64
+
+> Only use this on networks and accounts you are authorized to access. Third-party clients may violate your organization's network policy — evaluate at your own risk.
+
+### LinkHive Core (CLI)
+
+The `linkhive.exe` proxy core bundled in VPN Hub is built from this repository and also runs standalone: EasyConnect / aTrust protocols on Windows / Linux / macOS / Android / Docker / OpenWrt, with SOCKS5, HTTP, Shadowsocks, port forwarding and TUN support. The core keeps every feature of [zju-connect](https://github.com/mythologyli/zju-connect) (AGPL-3.0) and continues to evolve; upstream is based on [EasierConnect](https://github.com/lyc8503/EasierConnect) (now archived, thanks to the original author [lyc8503](https://github.com/lyc8503)).
+
 - This project is not affiliated with zju-connect, Zhejiang University, or Sangfor. All names and trademarks belong to their respective owners.
 - Please report issues via this repository's [Issues](https://github.com/tiantian-org/linkhive/issues).
+- GUI clients for Linux/macOS: [EZ4Connect](https://github.com/chenx-dust/EZ4Connect) (support aTrust) or [hitsz-connect-verge](https://github.com/kowyo/hitsz-connect-verge); ZJU users should set the server address to `rvpn.zju.edu.cn:443`.
 
 **Migrating from upstream zju-connect**: the executable is now named `linkhive` instead of `zju-connect`; the environment variable prefix is now `LINKHIVE_` instead of `ZJU_CONNECT_` (e.g. `ZJU_CONNECT_PASSWORD` → `LINKHIVE_PASSWORD`); command-line flag names and config keys are unchanged.
 
 ### Usage
-
-#### Use a GUI client
-
-+ Windows users can use the bundled [VPN Hub desktop app](desktop/README.md): multiple gateways at once, automatic PAC split routing, device fingerprint (HID) and TOTP support, powered by the `linkhive` core in this repository.
-+ Linux/macOS users can try the [EZ4Connect](https://github.com/chenx-dust/EZ4Connect) developed by [Chenx Dust](https://github.com/chenx-dust) (support aTrust) or the [hitsz-connect-verge](https://github.com/kowyo/hitsz-connect-verge) developed by [kowyo](https://github.com/kowyo).
-  If you are a ZJU user, please set the server address to `rvpn.zju.edu.cn:443`.
 
 #### Run Directly
 

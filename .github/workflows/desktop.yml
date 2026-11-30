@@ -1,0 +1,82 @@
+name: Build Desktop
+
+on:
+  release:
+    types: [published]
+  push:
+    paths:
+      - "desktop/**"
+      - "**/*.go"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/desktop.yml"
+  pull_request:
+    paths:
+      - "desktop/**"
+      - "**/*.go"
+  workflow_dispatch:
+
+permissions: write-all
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout codebase
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ^1.25
+          cache: true
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Build kernel
+        run: |
+          VERSION_FLAGS=""
+          if [ "${{ github.event_name }}" = "release" ]; then
+            VERSION_FLAGS="-X main.linkhiveVersion=${{ github.event.release.tag_name }}"
+          fi
+          mkdir -p desktop/resources/bin
+          go build -trimpath -ldflags "-s -w ${VERSION_FLAGS}" -o desktop/resources/bin/linkhive.exe .
+
+      - name: Install dependencies
+        working-directory: desktop
+        run: npm ci
+
+      - name: Test
+        working-directory: desktop
+        run: npm test
+
+      - name: Build installer
+        working-directory: desktop
+        run: npm run dist
+
+      - name: Upload artifacts
+        if: github.event_name != 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: vpnhub-windows
+          path: |
+            desktop/dist/VPNHub-Setup-*.exe
+            desktop/dist/VPNHub-*-portable.exe
+
+      - name: Upload release assets
+        if: github.event_name == 'release'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload --clobber "${{ github.event.release.tag_name }}" \
+            desktop/dist/VPNHub-Setup-*.exe \
+            desktop/dist/VPNHub-*-portable.exe
