@@ -54,3 +54,22 @@ test('redactSensitive keeps helpful text intact', () => {
   assert.match(out, /password auth success/);
   assert.match(out, /10\.40\.10\.20/);
 });
+
+test('redactSensitive masks session tokens and cookies', () => {
+  const raw = 'Update TWFID: 89abcdef01234567 Server session ID: 0a1b2c3d4e5f60718293a4b5c6d7e8f9 cookie: abcdef123456 token=abcdef0123456789 登录成功';
+  const out = redactSensitive(raw, { secrets: [] });
+  assert.ok(!out.includes('89abcdef01234567'));
+  assert.ok(!out.includes('0a1b2c3d4e5f60718293a4b5c6d7e8f9'));
+  assert.ok(!out.includes('abcdef123456'));
+  assert.ok(!out.includes('abcdef0123456789'));
+  assert.match(out, /登录成功/);
+});
+
+test('runtime log redaction covers server session IDs and TWFID updates', () => {
+  const { redactText } = require('../src/main/util');
+  const raw = 'TWFID: cafebabecafebabe Server session ID: deadbeefdeadbeefdeadbeefdeadbeef';
+  const out = redactText(raw, []);
+  assert.ok(!out.includes('cafebabecafebabe'));
+  assert.ok(!out.includes('deadbeefdeadbeefdeadbeefdeadbeef'));
+  assert.match(out, /TWFID: \*\*\*/);
+});

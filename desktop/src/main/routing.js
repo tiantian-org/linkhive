@@ -111,7 +111,48 @@ function proxyFor(instance, proxyType = 'http') {
     : `PROXY 127.0.0.1:${instance.httpPort}`;
 }
 
-function buildRules({ instances, resources, manualRules, localSubnets, extraDirect, runningOnly = true }) {
+function normalizeUpstream(raw) {
+  let value = String(raw == null ? '' : raw).trim();
+  if (!value) return null;
+  let kind = 'PROXY';
+  const scheme = /^([a-z0-9]+)\s+(.*)$/i.exec(value);
+  if (scheme) {
+    const name = scheme[1].toUpperCase();
+    if (name !== 'PROXY' && name !== 'SOCKS5') return null;
+    kind = name;
+    value = scheme[2].trim();
+  }
+  value = value.replace(/;+$/, '').trim();
+  if (!value || /^direct$/i.test(value)) return null;
+  let host = '';
+  let port = 0;
+  if (/^\d{1,5}$/.test(value)) {
+    host = '127.0.0.1';
+    port = Number(value);
+  } else {
+    const idx = value.lastIndexOf(':');
+    if (idx <= 0) return null;
+    host = value.slice(0, idx).trim().toLowerCase();
+    port = Number(value.slice(idx + 1));
+  }
+  if (!/^[a-z0-9._-]+$/.test(host)) return null;
+  if (host === '0.0.0.0' || host === '::') return null;
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+  return { kind, host, port, clause: `${kind} ${host}:${port}; DIRECT` };
+}
+
+function upstreamResult(rules) {
+  const up = rules && rules.upstream;
+  if (!up) return { action: 'DIRECT', reason: '未命中任何规则' };
+  return {
+    action: 'PROXY', proxy: `${up.kind} ${up.host}:${up.port}`,
+    targetId: 'upstream', targetName: '上游代理', reason: '上游兜底',
+  };
+}
+
+function buildRules({ instances, resources, manualRules, localSubnets, extraDirect, upstream, runningOnly = true }) {
+  const resolved = normalizeUpstream(upstream);
+
   const byId = new Map(instances.map((inst, index) => [inst.id, { inst, index }]));
   const isActive = (inst) => inst.enabled !== false && (!runningOnly || inst.__running);
 
@@ -167,7 +208,11 @@ function buildRules({ instances, resources, manualRules, localSubnets, extraDire
   ranges.sort((a, b) => a.size - b.size || b.priority - a.priority || a.order - b.order || a.start - b.start);
   domains.sort((a, b) => b.priority - a.priority || a.order - b.order || a.domain.localeCompare(b.domain));
 
-  return { localDirect, manualIp, manualDomain, ranges, domains };
+  return {
+    localDirect, manualIp, manualDomain, ranges, domains,
+    upstream: resolved,
+    fallback: resolved ? resolved.clause : 'DIRECT',
+  };
 }
 
 function domainMatches(host, domain) {
@@ -189,7 +234,7 @@ function resolveHost(host, rules) {
       return { action: 'PROXY', proxy: rule.proxy, targetId: rule.targetId, targetName: rule.targetName, reason: '资源域名' };
     }
   }
-  return { action: 'DIRECT', reason: '未命中任何规则' };
+  return upstreamResult(rules);
 }
 
 function resolveIp(ipValue, rules) {
@@ -208,7 +253,7 @@ function resolveIp(ipValue, rules) {
       return { action: 'PROXY', proxy: rule.proxy, targetId: rule.targetId, targetName: rule.targetName, reason: '资源网段' };
     }
   }
-  return { action: 'DIRECT', reason: '未命中任何规则' };
+  return upstreamResult(rules);
 }
 
 function computeOverlaps(rules, limit = 200) {
@@ -270,6 +315,7 @@ function generatePac(rules) {
   lines.push('var D = [');
   lines.push((rules.domains || []).map((r) => `  [${jsString(r.domain)}, ${jsString(r.proxy)}]`).join(',\n'));
   lines.push('];');
+  lines.push(`var FB = ${jsString(rules.fallback || 'DIRECT')};`);
   lines.push(`
 function domainIs(host, domain) {
   return host === domain || host.lastIndexOf(domain, host.length - domain.length) !== -1;
@@ -293,7 +339,7 @@ function FindProxyForURL(url, host) {
     for (i = 0; i < MD.length; i++) if (domainIs(host, MD[i][0])) return MD[i][1];
     for (i = 0; i < D.length; i++) if (domainIs(host, D[i][0])) return D[i][1];
   }
-  return "DIRECT";
+  return FB;
 }
 `);
   return lines.join('\n');
@@ -306,6 +352,7 @@ function pacRuleCount(rules) {
     manualIp: (rules.manualIp || []).length,
     manualDomain: (rules.manualDomain || []).length,
     localDirect: (rules.localDirect || []).length,
+    fallback: rules.fallback || 'DIRECT',
   };
 }
 
@@ -322,4 +369,5 @@ module.exports = {
   generatePac,
   pacRuleCount,
   proxyFor,
+  normalizeUpstream,
 };

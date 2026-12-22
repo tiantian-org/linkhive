@@ -4,15 +4,15 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, shell, safeStorage, nativeImage } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, shell, safeStorage, nativeImage, net, powerMonitor } = require('electron');
 
 const { ConfigStore, validateInstance, normalizeInstance, DEFAULT_SETTINGS } = require('./config');
 const { InstanceManager } = require('./instance-manager');
 const { PacServer } = require('./pac-server');
-const { SysProxy } = require('./sysproxy');
-const { buildRules, generatePac, computeOverlaps, resolveHost, pacRuleCount, parseCidr } = require('./routing');
+const { SysProxy, initialWatchState, watchDecision } = require('./sysproxy');
+const { buildRules, generatePac, computeOverlaps, resolveHost, pacRuleCount, parseCidr, normalizeUpstream } = require('./routing');
 const { extractHardid, parseHardidFile } = require('./hardid');
-const { readJson } = require('./util');
+const { readJson, shortError, redactText } = require('./util');
 const { buildDiagnostics, redactSensitive } = require('./diagnostics');
 const { McpServer } = require('./mcp');
 
@@ -39,10 +39,19 @@ let lastOverlaps = [];
 let rebuildTimer = null;
 let stateTimer = null;
 let proxyWatchTimer = null;
-let proxyWatch = { changed: 0, fixes: 0, firstFixAt: 0, foreignNotified: false };
+let proxyWatch = initialWatchState();
 let proxyManual = null; // null = follow settings, 'on'/'off' = user override
 let trayBalloonShown = false;
 let mcp = null;
+let resourceRefreshTimer = null;
+let refreshRetryTimer = null;
+let refreshRetryCount = 0;
+let networkPollTimer = null;
+let lastOnline = true;
+let resourceRefreshing = false;
+
+const RESOURCE_REFRESH_INTERVAL_MS = 15 * 60 * 1000;
+const NETWORK_POLL_MS = 20 * 1000;
 
 const pendingAuthCodes = new Map();
 let rendererReady = false;
@@ -85,23 +94,28 @@ function parseServerInput(raw, rawPort) {
   return { server: server.trim(), port };
 }
 
-function assignAutoPorts(instances, excludeId, desiredSocks, desiredHttp) {
+function assignAutoPorts(instances, excludeId, desiredSocks, desiredHttp, reserved = []) {
   const used = new Set();
   for (const inst of instances) {
     if (inst.id === excludeId) continue;
     used.add(inst.socksPort);
     used.add(inst.httpPort);
+    for (const f of inst.forwards || []) {
+      const port = Number(f && f.localPort);
+      if (Number.isInteger(port)) used.add(port);
+    }
   }
+  const blocked = new Set(reserved.map(Number).filter(Number.isInteger));
   const pick = (base, taken) => {
     for (let port = base; port < base + 120; port++) {
-      if (!used.has(port) && !taken.has(port)) return port;
+      if (!used.has(port) && !taken.has(port) && !blocked.has(port)) return port;
     }
     return base;
   };
   const taken = new Set();
-  const socks = desiredSocks && !used.has(desiredSocks) ? desiredSocks : pick(1080, taken);
+  const socks = desiredSocks && !used.has(desiredSocks) && !blocked.has(desiredSocks) ? desiredSocks : pick(1080, taken);
   taken.add(socks);
-  const http = desiredHttp && desiredHttp !== socks && !used.has(desiredHttp) ? desiredHttp : pick(8888, taken);
+  const http = desiredHttp && desiredHttp !== socks && !used.has(desiredHttp) && !blocked.has(desiredHttp) ? desiredHttp : pick(8888, taken);
   return { socks, http };
 }
 
@@ -178,9 +192,10 @@ function rebuildPac({ updateProxy = true } = {}) {
     manualRules: config.manualRules,
     localSubnets: localSubnets().map((s) => s.cidr),
     extraDirect: config.settings.extraDirect || [],
+    upstream: config.settings.upstreamProxy,
   });
   const count = pacRuleCount(rules);
-  if (count.ranges === 0 && count.domains === 0 && count.manualIp === 0 && count.manualDomain === 0) {
+  if (count.ranges === 0 && count.domains === 0 && count.manualIp === 0 && count.manualDomain === 0 && count.fallback === 'DIRECT') {
     lastPac = 'function FindProxyForURL(url, host) { return "DIRECT"; }\n';
   } else {
     lastPac = generatePac(rules);
@@ -723,14 +738,17 @@ function registerIpc() {
     }
     const numeric = ['socksPort', 'httpPort', 'priority'];
     for (const field of numeric) {
-      if (payload[field] !== undefined) payload[field] = Number(payload[field]) || undefined;
+      if (payload[field] === undefined || payload[field] === '') continue;
+      const value = Number(payload[field]);
+      if (Number.isFinite(value) && (value !== 0 || field === 'priority')) payload[field] = value;
+      else delete payload[field];
     }
     if (typeof payload.extraRoutes === 'string') {
       payload.extraRoutes = payload.extraRoutes.split(/\r?\n|,|;|\s+/).map((s) => s.trim()).filter(Boolean);
     }
     if (!instanceId) {
       if (!payload.name || !String(payload.name).trim()) payload.name = payload.server || 'VPN';
-      const ports = assignAutoPorts(config.instances, null, payload.socksPort, payload.httpPort);
+      const ports = assignAutoPorts(config.instances, null, payload.socksPort, payload.httpPort, (payload.forwards || []).map((f) => Number(f && f.localPort)));
       payload.socksPort = payload.socksPort || ports.socks;
       payload.httpPort = payload.httpPort || ports.http;
       if (payload.priority === undefined) payload.priority = 50;
@@ -900,6 +918,11 @@ function registerIpc() {
     for (const key of Object.keys(patch || {})) {
       if (!(key in DEFAULT_SETTINGS)) delete patch[key];
     }
+    if (patch && typeof patch.upstreamProxy === 'string') {
+      const raw = patch.upstreamProxy.trim();
+      if (raw && !normalizeUpstream(raw)) throw new Error('上游代理格式不正确，填 127.0.0.1:7897 或 7897');
+      patch.upstreamProxy = raw;
+    }
     config.updateSettings(patch);
     if ('launchAtLogin' in (patch || {})) applyLoginItem();
     if ('autoSystemProxy' in (patch || {})) proxyManual = null;
@@ -923,13 +946,10 @@ function registerIpc() {
 
   ipcMain.handle('hub:setProxyEnabled', async (_event, enabled) => {
     if (enabled) {
+      const result = await sysProxy.enable(pacServer.url);
       proxyManual = 'on';
-      await tryEnableProxy();
-      if (!sysProxy.readBackup()) {
-        const result = await sysProxy.enable(pacServer.url);
-        if (result.foreign) {
-          notifyRenderer('info', `已接管系统代理（原 PAC：${result.previous}），退出时会恢复。`);
-        }
+      if (result.foreign) {
+        notifyRenderer('info', `已接管系统代理（原 PAC：${result.previous}），退出时会恢复。`);
       }
     } else {
       proxyManual = 'off';
@@ -1004,38 +1024,102 @@ function applyLoginItem() {
 
 function startProxyWatchdog() {
   if (proxyWatchTimer) clearInterval(proxyWatchTimer);
+  proxyWatch = initialWatchState();
   proxyWatchTimer = setInterval(async () => {
+    if (quitting) return;
     try {
       const check = await sysProxy.watchdogCheck();
-      if (!check.active) {
-        proxyWatch = { changed: 0, fixes: 0, firstFixAt: 0, foreignNotified: false };
-        return;
-      }
-      if (!check.changed) {
-        proxyWatch = { changed: 0, fixes: 0, firstFixAt: 0, foreignNotified: false };
-        return;
-      }
-      proxyWatch.changed += 1;
-      if (check.foreign && !proxyWatch.foreignNotified) {
-        proxyWatch.foreignNotified = true;
-        notifyRenderer('info', `检测到系统代理被其他程序改为 ${check.current || '空'}。如影响使用，可点「重新接管」。`);
+      const decision = watchDecision(proxyWatch, check, { protect: Boolean(config.settings.protectProxy) });
+      proxyWatch = decision.state;
+      if (decision.action === 'notify-foreign') {
+        const why = check.staticProxy && !check.current
+          ? `其他程序（如 Clash）改用静态系统代理 ${check.staticProxy}`
+          : `系统代理被其他程序改为 ${check.current || '空'}`;
+        notifyRenderer('info', `检测到${why}。若已把它填成「上游代理」，请在对方里关闭「系统代理」开关，否则 PAC 分流会被旁路；也可点「重新接管」。`);
         sendState();
-        return;
+      } else if (decision.action === 'pause') {
+        notifyRenderer('info', `系统代理设置被反复修改，已暂停自动改回 ${Math.round(decision.cooldownMs / 60000)} 分钟，之后会自动重试。`);
+      } else if (decision.action === 'fix') {
+        await sysProxy.updateUrl(pacServer.url);
+        notifyRenderer('info', '系统代理设置被外部修改，已重新接管。');
+        sendState();
       }
-      if (!config.settings.protectProxy || proxyWatch.changed < 2) return;
-      if (proxyWatch.fixes >= 5 && Date.now() - proxyWatch.firstFixAt < 10 * 60 * 1000) {
-        config.updateSettings({ protectProxy: false });
-        notifyRenderer('error', '系统代理设置被反复修改，已停止自动接管，避免与其他 VPN 客户端冲突。');
-        return;
-      }
-      await sysProxy.updateUrl(pacServer.url);
-      if (!proxyWatch.firstFixAt) proxyWatch.firstFixAt = Date.now();
-      proxyWatch.fixes += 1;
-      proxyWatch.changed = 0;
-      notifyRenderer('info', '系统代理设置被外部修改，已重新接管。');
-      sendState();
     } catch { /* ignore */ }
   }, 15000);
+}
+
+async function autoRefreshResources(reason = '') {
+  if (!manager || quitting || resourceRefreshing) return;
+  resourceRefreshing = true;
+  let failed = 0;
+  try {
+    for (const inst of config.instances) {
+      const rt = manager.runtimeOf(inst.id);
+      if (rt.status !== 'running' || inst.protocol !== 'easyconnect' || !rt.twfid) continue;
+      try {
+        await manager.refreshResources(inst.id, { silent: true });
+      } catch (err) {
+        if (err && err.code === 'SESSION_INVALID') {
+          manager.log(inst, '会话已失效，自动重连');
+          manager.restart(inst.id).catch(() => {});
+        } else {
+          failed += 1;
+          manager.log(inst, `资源自动刷新失败${reason ? `（${reason}）` : ''}：${shortError(err)}`);
+        }
+      }
+    }
+  } finally {
+    resourceRefreshing = false;
+  }
+  if (quitting) return;
+  if (!failed) {
+    refreshRetryCount = 0;
+    if (refreshRetryTimer) {
+      clearTimeout(refreshRetryTimer);
+      refreshRetryTimer = null;
+    }
+    return;
+  }
+  if (refreshRetryCount < 2) {
+    refreshRetryCount += 1;
+    if (refreshRetryTimer) clearTimeout(refreshRetryTimer);
+    refreshRetryTimer = setTimeout(() => {
+      refreshRetryTimer = null;
+      autoRefreshResources('重试').catch(() => {});
+    }, 30000);
+  } else {
+    refreshRetryCount = 0;
+  }
+}
+
+function startResourceAutoRefresh() {
+  if (resourceRefreshTimer) clearInterval(resourceRefreshTimer);
+  resourceRefreshTimer = setInterval(() => {
+    if (quitting) return;
+    autoRefreshResources('定时').catch(() => {});
+  }, RESOURCE_REFRESH_INTERVAL_MS);
+}
+
+function onNetworkRestored(reason) {
+  if (!manager || quitting) return;
+  const retried = manager.retryNow(reason);
+  autoRefreshResources(reason).catch(() => {});
+  if (retried) sendState();
+}
+
+function startNetworkWatch() {
+  if (networkPollTimer) clearInterval(networkPollTimer);
+  try { lastOnline = net.isOnline(); } catch { lastOnline = true; }
+  networkPollTimer = setInterval(() => {
+    if (quitting) return;
+    let online = true;
+    try { online = net.isOnline(); } catch { online = true; }
+    if (online && !lastOnline) onNetworkRestored('网络已恢复');
+    lastOnline = online;
+  }, NETWORK_POLL_MS);
+  try {
+    powerMonitor.on('resume', () => onNetworkRestored('系统从休眠恢复'));
+  } catch { /* ignore */ }
 }
 
 function cleanupLeftoverInstances() {
@@ -1053,6 +1137,26 @@ function cleanupLeftoverInstances() {
 process.on('unhandledRejection', (err) => {
   console.error('[unhandled]', err && err.stack ? err.stack : err);
 });
+
+function sanitizeExistingLogs() {
+  try {
+    const logsDir = path.join(dataDir, 'logs');
+    if (!fs.existsSync(logsDir)) return;
+    const secrets = collectSecretValues();
+    for (const name of fs.readdirSync(logsDir)) {
+      if (!name.endsWith('.log')) continue;
+      const file = path.join(logsDir, name);
+      try {
+        const text = fs.readFileSync(file, 'utf8');
+        const clean = redactText(text, secrets);
+        if (clean !== text) {
+          fs.writeFileSync(file, clean, 'utf8');
+          console.log('[log-sanitize]', name);
+        }
+      } catch { /* ignore per-file */ }
+    }
+  } catch { /* ignore */ }
+}
 
 async function bootstrap() {
   config = new ConfigStore({ dir: dataDir, crypt });
@@ -1072,6 +1176,7 @@ async function bootstrap() {
     getSettings: () => config.settings,
     requestAuthCode: (instance, challenge) => promptAuthCode(instance, challenge),
   });
+  sanitizeExistingLogs();
   manager.on('state', () => {
     if (quitting) return;
     sendState();
@@ -1114,6 +1219,8 @@ async function bootstrap() {
   createWindow();
   console.log('[boot] window created');
   startProxyWatchdog();
+  startResourceAutoRefresh();
+  startNetworkWatch();
   applyMcp().catch(() => {});
 
   if (config.settings.autoConnect) {
@@ -1151,6 +1258,10 @@ if (!gotLock) {
     if (quitReady) return;
     event.preventDefault();
     quitting = true;
+    if (proxyWatchTimer) clearInterval(proxyWatchTimer);
+    if (resourceRefreshTimer) clearInterval(resourceRefreshTimer);
+    if (refreshRetryTimer) clearTimeout(refreshRetryTimer);
+    if (networkPollTimer) clearInterval(networkPollTimer);
     cancelAuthChallenges(null, '应用正在退出');
     (async () => {
       try {

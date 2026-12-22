@@ -5,12 +5,30 @@ const path = require('node:path');
 const { spawn, execFile } = require('node:child_process');
 const { EventEmitter } = require('node:events');
 const {
-  ensureDir, readJson, writeJsonAtomic, writeTextAtomic, isPortFree, waitForPort,
+  ensureDir, readJson, writeJsonAtomic, writeTextAtomic, isPortFree, isPortListening,
   redactText, appendRotating, shortError, sleep,
 } = require('./util');
 const { login, fetchRcList, AuthError } = require('./prelogin');
 const { extractHardid } = require('./hardid');
 const { parseRcXml } = require('./routing');
+
+const RETRY_DELAYS_MS = [5000, 10000, 20000, 40000, 60000];
+const NO_RETRY_CODES = new Set([
+  'AUTH_CANCELLED', 'AUTH_TIMEOUT', 'DISABLED', 'PORT_CONFLICT',
+  'CONFIG', 'PASSWORD_FAILED', 'LOGIN_REJECTED', 'TOTP_REQUIRED', 'TOTP_FAILED', 'CODE_INVALID',
+  'SMS_REQUIRED', 'CAPTCHA_REQUIRED', 'CERT_REQUIRED', 'HID_REQUIRED', 'HID_FAILED',
+  'AUTH_FAILED', 'AUTH_UNSUPPORTED', 'AUTH_REDIRECT', 'TWFID_INVALID',
+]);
+
+function retryDelayMs(attempt) {
+  const index = Math.max(0, Math.min(RETRY_DELAYS_MS.length - 1, Number(attempt) || 0));
+  return RETRY_DELAYS_MS[index];
+}
+
+function shouldAutoRetry(err) {
+  if (!err) return false;
+  return !(err.code && NO_RETRY_CODES.has(err.code));
+}
 
 function slugOf(instance) {
   const base = String(instance.name || 'vpn').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24);
@@ -70,6 +88,8 @@ class InstanceManager extends EventEmitter {
     this.runtime = new Map();
     this.resources = new Map();
     this.desiredRunning = new Set();
+    this.retryTimers = new Map();
+    this.refreshing = new Map();
     this.resourceDir = path.join(dataDir, 'resources');
     this.logDir = path.join(dataDir, 'logs');
     this.generatedDir = path.join(dataDir, 'generated');
@@ -124,6 +144,7 @@ class InstanceManager extends EventEmitter {
         logs: [],
         logFile: '',
         restarts: 0,
+        nextRetryAt: null,
         stopping: false,
       });
     }
@@ -145,6 +166,7 @@ class InstanceManager extends EventEmitter {
       logFile: inst ? this.logFileFor(inst) : '',
       socksPort: inst ? inst.socksPort : null,
       httpPort: inst ? inst.httpPort : null,
+      retryAt: rt.nextRetryAt || null,
     };
   }
 
@@ -204,7 +226,20 @@ class InstanceManager extends EventEmitter {
       const port = instance[field];
       const free = await isPortFree(port);
       if (!free) {
-        throw new Error(`本机端口 ${port} 已被占用（${field === 'socksPort' ? 'SOCKS' : 'HTTP'}），请修改实例端口设置。`);
+        const err = new Error(`本机端口 ${port} 已被占用（${field === 'socksPort' ? 'SOCKS' : 'HTTP'}），请修改实例端口设置。`);
+        err.code = 'PORT_CONFLICT';
+        throw err;
+      }
+    }
+    for (const forward of instance.forwards || []) {
+      if (!forward || forward.type === 'udp') continue;
+      const port = Number(forward.localPort);
+      if (!Number.isInteger(port) || port < 1) continue;
+      const free = await isPortFree(port);
+      if (!free) {
+        const err = new Error(`端口转发 TCP ${port} 已被占用，请修改该转发端口。`);
+        err.code = 'PORT_CONFLICT';
+        throw err;
       }
     }
   }
@@ -238,10 +273,18 @@ class InstanceManager extends EventEmitter {
     if (rt.status === 'running' || rt.status === 'starting' || rt.status === 'auth') {
       return this.getState(instanceId);
     }
-    if (!instance.enabled) throw new Error('实例已禁用');
+    if (!instance.enabled) {
+      const err = new Error('实例已禁用');
+      err.code = 'DISABLED';
+      throw err;
+    }
     this.desiredRunning.add(instanceId);
     rt.stopping = false;
     rt.error = '';
+    if (!auto) {
+      this.clearRetry(instanceId);
+      rt.restarts = 0;
+    }
     this.setStatus(instance, 'starting');
 
     try {
@@ -332,16 +375,19 @@ class InstanceManager extends EventEmitter {
       let exited = null;
       child.on('exit', (code, signal) => {
         exited = { code, signal };
-        if (rt.child === child) rt.child = null;
+        if (rt.child !== child) return;
+        rt.child = null;
         rt.pid = null;
         if (rt.stopping) {
           rt.stopping = false;
           this.setStatus(instance, 'stopped', { startedAt: null });
           return;
         }
+        if (['starting', 'auth'].includes(rt.status)) return;
         if (this.desiredRunning.has(instanceId)) {
-          this.log(instance, `进程异常退出（code=${code ?? signal}），准备重试`);
-          this.setStatus(instance, 'error', { error: `进程异常退出（code=${code ?? signal}）` });
+          const message = `进程异常退出（code=${code ?? signal}）`;
+          this.log(instance, `${message}，准备重试`);
+          this.setStatus(instance, 'error', { error: message });
           this.scheduleRestart(instance);
         } else {
           this.setStatus(instance, 'stopped', { startedAt: null });
@@ -351,14 +397,18 @@ class InstanceManager extends EventEmitter {
         this.log(instance, `启动失败：${err.message}`, { stderr: true });
       });
 
-      const ok = await waitForPort(instance.httpPort, '127.0.0.1', 30000);
-      if (!ok) {
-        if (exited) {
-          throw new Error(`linkhive 启动失败（exit ${exited.code ?? exited.signal}），请查看日志。`);
-        }
+      const deadline = Date.now() + 30000;
+      let ready = false;
+      while (Date.now() < deadline && !exited) {
+        if (await isPortListening(instance.httpPort, '127.0.0.1')) { ready = true; break; }
+        await sleep(400);
+      }
+      if (!ready || exited) {
+        if (exited) throw new Error(`linkhive 启动失败（exit ${exited.code ?? exited.signal}），请查看日志。`);
         throw new Error('等待代理端口超时，请查看日志。');
       }
       rt.restarts = 0;
+      rt.nextRetryAt = null;
       this.setStatus(instance, 'running', { error: '' });
       this.log(instance, `已连接：SOCKS 127.0.0.1:${instance.socksPort}，HTTP 127.0.0.1:${instance.httpPort}${authVia ? `，认证方式 ${authVia}` : ''}`);
       return this.getState(instanceId);
@@ -367,45 +417,101 @@ class InstanceManager extends EventEmitter {
         rt.error = '';
         rt.twfid = '';
         this.log(instance, err.message || '已取消动态口令输入');
-        this.setStatus(instance, 'stopped', { startedAt: null, error: '' });
         this.desiredRunning.delete(instanceId);
+        this.clearRetry(instanceId);
+        rt.restarts = 0;
+        this.setStatus(instance, 'stopped', { startedAt: null, error: '' });
         if (rt.child) {
-          try { rt.child.kill(); } catch { /* ignore */ }
+          const child = rt.child;
           rt.child = null;
+          try { child.kill(); } catch { /* ignore */ }
         }
         return this.getState(instanceId);
       }
       const message = err instanceof AuthError ? err.message : shortError(err);
-      rt.error = message;
       rt.twfid = '';
       this.log(instance, `失败：${message}`, { stderr: true });
-      this.setStatus(instance, 'error', { error: message });
-      this.desiredRunning.delete(instanceId);
       if (rt.child) {
-        try { rt.child.kill(); } catch { /* ignore */ }
+        const child = rt.child;
         rt.child = null;
+        try { child.kill(); } catch { /* ignore */ }
+      }
+      const retryable = this.desiredRunning.has(instanceId) && shouldAutoRetry(err);
+      rt.error = message;
+      this.setStatus(instance, 'error', { error: message });
+      if (retryable) {
+        this.scheduleRestart(instance);
+      } else {
+        this.desiredRunning.delete(instanceId);
+        this.clearRetry(instanceId);
+        rt.restarts = 0;
       }
       throw err;
     }
   }
 
+  clearRetry(instanceId) {
+    const timer = this.retryTimers.get(instanceId);
+    if (timer) {
+      clearTimeout(timer);
+      this.retryTimers.delete(instanceId);
+    }
+    const rt = this.runtimeOf(instanceId);
+    if (rt.nextRetryAt) rt.nextRetryAt = null;
+  }
+
   scheduleRestart(instance) {
     const rt = this.runtimeOf(instance.id);
-    if (rt.restarts >= 3) {
+    this.clearRetry(instance.id);
+    if (!this.desiredRunning.has(instance.id)) return;
+    const current = this.config.findInstance(instance.id);
+    if (!current || !current.enabled) {
       this.desiredRunning.delete(instance.id);
-      this.log(instance, '连续失败 3 次，已停止自动重试');
+      rt.restarts = 0;
       return;
     }
+    const delay = retryDelayMs(rt.restarts);
     rt.restarts += 1;
-    const delay = 2000 * rt.restarts;
-    setTimeout(async () => {
+    rt.nextRetryAt = Date.now() + delay;
+    this.log(instance, `将在 ${Math.round(delay / 1000)} 秒后自动重试（第 ${rt.restarts} 次）`);
+    this.emit('state', { id: instance.id, state: this.getState(instance.id) });
+    const timer = setTimeout(async () => {
+      this.retryTimers.delete(instance.id);
+      rt.nextRetryAt = null;
       if (!this.desiredRunning.has(instance.id)) return;
+      const latest = this.config.findInstance(instance.id);
+      if (!latest || !latest.enabled) {
+        this.desiredRunning.delete(instance.id);
+        rt.restarts = 0;
+        return;
+      }
       try {
         await this.start(instance.id, { auto: true });
       } catch {
-        /* error already surfaced */
+        /* error already surfaced in state and log */
       }
     }, delay);
+    this.retryTimers.set(instance.id, timer);
+  }
+
+  retryNow(reason = '') {
+    let triggered = false;
+    for (const instanceId of [...this.desiredRunning]) {
+      const rt = this.runtimeOf(instanceId);
+      if (rt.child || ['starting', 'auth', 'running', 'stopping'].includes(rt.status)) continue;
+      const instance = this.config.findInstance(instanceId);
+      if (!instance || !instance.enabled) {
+        this.desiredRunning.delete(instanceId);
+        rt.restarts = 0;
+        continue;
+      }
+      this.clearRetry(instanceId);
+      rt.restarts = 0;
+      if (reason) this.log(instance, `${reason}，立即重试连接`);
+      triggered = true;
+      this.start(instanceId, { auto: true }).catch(() => {});
+    }
+    return triggered;
   }
 
   async stop(instanceId, { forQuit = false } = {}) {
@@ -413,6 +519,8 @@ class InstanceManager extends EventEmitter {
     if (!instance) return;
     const rt = this.runtimeOf(instanceId);
     this.desiredRunning.delete(instanceId);
+    this.clearRetry(instanceId);
+    rt.restarts = 0;
     if (!rt.child) {
       if (rt.status !== 'stopped') this.setStatus(instance, 'stopped', { startedAt: null });
       return;
@@ -456,24 +564,44 @@ class InstanceManager extends EventEmitter {
     return this.start(instanceId);
   }
 
-  async refreshResources(instanceId) {
+  async refreshResources(instanceId, { silent = false } = {}) {
     const instance = this.config.findInstance(instanceId);
     if (!instance) throw new Error('实例不存在');
     if (instance.protocol !== 'easyconnect') throw new Error('aTrust 实例暂不支持自动同步资源，请使用手动路由。');
     const rt = this.runtimeOf(instanceId);
     if (!rt.twfid) throw new Error('实例尚未建立会话，请先连接。');
-    this.log(instance, '刷新资源列表');
-    const rc = await fetchRcList({ server: instance.server, port: instance.serverPort, twfid: rt.twfid });
-    if (!rc.ok) throw new Error('会话已失效，无法刷新资源。请重启该实例。');
-    this.saveResourceCache(instanceId, parseRcXml(rc.xml));
-    this.emit('resources', { id: instanceId });
-    return this.getResourceSummary(instanceId);
+    if (this.refreshing.has(instanceId)) return this.refreshing.get(instanceId);
+    const task = (async () => {
+      if (!silent) this.log(instance, '刷新资源列表');
+      const rc = await fetchRcList({ server: instance.server, port: instance.serverPort, twfid: rt.twfid });
+      if (!rc.ok) {
+        const err = new Error('会话已失效，无法刷新资源。请重启该实例。');
+        err.code = 'SESSION_INVALID';
+        throw err;
+      }
+      const parsed = parseRcXml(rc.xml);
+      const prev = this.resources.get(instanceId);
+      const changed = !prev
+        || JSON.stringify(prev.ranges) !== JSON.stringify(parsed.ranges)
+        || JSON.stringify(prev.domains) !== JSON.stringify(parsed.domains);
+      this.saveResourceCache(instanceId, parsed);
+      if (changed) {
+        if (silent) this.log(instance, `资源列表已更新（${parsed.ranges.length} 网段 / ${parsed.domains.length} 域名）`);
+        this.emit('resources', { id: instanceId });
+      } else if (!silent) {
+        this.emit('state', { id: instanceId, state: this.getState(instanceId) });
+      }
+      return this.getResourceSummary(instanceId);
+    })().finally(() => { this.refreshing.delete(instanceId); });
+    this.refreshing.set(instanceId, task);
+    return task;
   }
 
   getLogTail(instanceId, count = 200) {
     const rt = this.runtimeOf(instanceId);
-    return rt.logs.slice(-count).join('\n');
+    const password = this.config.findInstance(instanceId) ? this.config.getSecret(instanceId, 'passwordEnc') : '';
+    return redactText(rt.logs.slice(-count).join('\n'), [rt.twfid, password].filter(Boolean));
   }
 }
 
-module.exports = { InstanceManager, buildConfigToml };
+module.exports = { InstanceManager, buildConfigToml, shouldAutoRetry, retryDelayMs, RETRY_DELAYS_MS };

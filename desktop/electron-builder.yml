@@ -7,6 +7,8 @@ directories:
 files:
   - src/**/*
   - package.json
+  - "!node_modules/koffi/build/koffi/!(win32_x64)/**/*"
+electronLanguages: [zh-CN, en-US]
 extraResources:
   - from: resources/bin/linkhive.exe
     to: bin/linkhive.exe
@@ -31,5 +33,6 @@ nsis:
   shortcutName: 多VPN聚合助手
   uninstallDisplayName: 多VPN聚合助手
   artifactName: VPNHub-Setup-${version}.exe
+  differentialPackage: false
 portable:
   artifactName: VPNHub-${version}-portable.exe

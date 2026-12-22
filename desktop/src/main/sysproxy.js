@@ -39,6 +39,20 @@ async function regDelete(name) {
   } catch { /* missing value */ }
 }
 
+// Matches what the Windows Proxy page does for "使用设置脚本": AutoConfigURL plus the switch on.
+function enablePlan(url, current = {}) {
+  const ops = [{ name: 'AutoConfigURL', value: url, type: 'REG_SZ' }];
+  if (String(current.ProxyEnable) !== '1') ops.push({ name: 'ProxyEnable', value: '1', type: 'REG_DWORD' });
+  return ops;
+}
+
+async function applyOps(ops) {
+  for (const op of ops) {
+    if (op.value === null || op.value === undefined || op.value === '') await regDelete(op.name);
+    else await regSet(op.name, op.value, op.type);
+  }
+}
+
 class SysProxy {
   constructor(dir) {
     this.file = path.join(dir, 'proxy-backup.json');
@@ -56,11 +70,13 @@ class SysProxy {
   async state() {
     const current = await readCurrent();
     const backup = this.readBackup();
+    const ours = Boolean(current.AutoConfigURL && backup && (backup.oursHistory || []).some((u) => u === current.AutoConfigURL));
     return {
       autoConfigUrl: current.AutoConfigURL || '',
       proxyEnable: current.ProxyEnable,
       proxyServer: current.ProxyServer || '',
-      ours: Boolean(current.AutoConfigURL && backup && (backup.oursHistory || []).some((u) => u === current.AutoConfigURL)),
+      ours,
+      active: ours && String(current.ProxyEnable) === '1',
       backupExists: Boolean(backup),
       original: backup ? backup.original : null,
       protectedUrl: backup ? backup.ours : '',
@@ -83,7 +99,7 @@ class SysProxy {
       backup.oursHistory = [...new Set([...(backup.oursHistory || []), url])].slice(-20);
       writeJsonAtomic(this.file, backup);
     }
-    await regSet('AutoConfigURL', url);
+    await applyOps(enablePlan(url, current));
     notifyProxyChanged();
     return {
       previous: current.AutoConfigURL || '',
@@ -97,7 +113,7 @@ class SysProxy {
     backup.ours = url;
     backup.oursHistory = [...new Set([...(backup.oursHistory || []), url])].slice(-20);
     writeJsonAtomic(this.file, backup);
-    await regSet('AutoConfigURL', url);
+    await applyOps(enablePlan(url, await readCurrent()));
     notifyProxyChanged();
     return true;
   }
@@ -149,8 +165,50 @@ class SysProxy {
       current: currentUrl,
       foreign: Boolean(currentUrl && !(backup.oursHistory || []).includes(currentUrl)),
       ours: backup.ours,
+      staticProxy: String(current.ProxyEnable) === '1' ? current.ProxyServer || '' : '',
     };
   }
 }
 
-module.exports = { SysProxy, readCurrent, regQuery, REG_PATH };
+const WATCH_FIX_LIMIT = 5;
+const WATCH_WINDOW_MS = 10 * 60 * 1000;
+const WATCH_COOLDOWN_BASE_MS = 5 * 60 * 1000;
+const WATCH_COOLDOWN_MAX_MS = 30 * 60 * 1000;
+
+function initialWatchState() {
+  return { changed: 0, fixes: 0, firstFixAt: 0, foreignNotified: false, pausedUntil: 0, pauseRound: 0 };
+}
+
+function watchDecision(state, check, { protect = true, now = Date.now() } = {}) {
+  let cur = state || initialWatchState();
+  if (!check || !check.active) return { action: 'none', state: initialWatchState() };
+  if (cur.pausedUntil) {
+    if (now < cur.pausedUntil) return { action: 'none', state: cur };
+    if (!check.changed) return { action: 'none', state: initialWatchState() };
+    cur = { ...initialWatchState(), pauseRound: cur.pauseRound };
+  }
+  if (!check.changed) return { action: 'none', state: initialWatchState() };
+  cur = { ...cur, changed: (cur.changed || 0) + 1 };
+  if ((check.foreign || check.staticProxy) && !cur.foreignNotified) {
+    return { action: 'notify-foreign', state: { ...cur, foreignNotified: true } };
+  }
+  if (!protect || cur.changed < 2) return { action: 'none', state: cur };
+  if (cur.fixes >= WATCH_FIX_LIMIT && now - cur.firstFixAt < WATCH_WINDOW_MS) {
+    const round = (cur.pauseRound || 0) + 1;
+    const cooldown = Math.min(WATCH_COOLDOWN_MAX_MS, WATCH_COOLDOWN_BASE_MS * round);
+    return {
+      action: 'pause',
+      cooldownMs: cooldown,
+      state: { ...initialWatchState(), pauseRound: round, pausedUntil: now + cooldown },
+    };
+  }
+  let fixes = cur.fixes || 0;
+  let firstFixAt = cur.firstFixAt || 0;
+  if (!firstFixAt || now - firstFixAt >= WATCH_WINDOW_MS) {
+    fixes = 0;
+    firstFixAt = now;
+  }
+  return { action: 'fix', state: { ...cur, changed: 0, fixes: fixes + 1, firstFixAt } };
+}
+
+module.exports = { SysProxy, readCurrent, regQuery, REG_PATH, enablePlan, initialWatchState, watchDecision };

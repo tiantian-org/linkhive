@@ -86,13 +86,25 @@ async function waitForPort(port, host = '127.0.0.1', timeoutMs = 25000) {
   return false;
 }
 
-function redactText(text, secrets) {
+function redactSensitive(text, { secrets = [], homeDir = '', mask = '***' } = {}) {
   let out = String(text ?? '');
   for (const secret of secrets ?? []) {
-    if (secret && secret.length >= 6) out = out.split(secret).join('***');
+    if (secret && String(secret).length >= 6) out = out.split(String(secret)).join(mask);
   }
-  out = out.replace(/(TWFID[=:]\s*)[0-9a-fA-F]{8,}/gi, '$1***');
+  out = out
+    .replace(/pNote=\S+/gi, `pNote=${mask}`)
+    .replace(/\b(TWFID|twfid)\b(\s*[=:]\s*)["']?[0-9a-fA-F]{8,}["']?/gi, `$1$2${mask}`)
+    .replace(/\b(Server session ID|session[_-]?id)\b(\s*[=:]\s*)["']?[0-9A-Za-z._~+/=-]{8,}["']?/gi, `$1$2${mask}`)
+    .replace(/\b(hid|hardid)\b(\s*[=:]\s*)["']?[0-9a-fA-F]{16,}["']?/gi, `$1$2${mask}`)
+    .replace(/\b([0-9A-F]{2}:){5}[0-9A-F]{2}\b/gi, '**:**:**:**:**:**')
+    .replace(/\b(access[_-]?token|refresh[_-]?token|csrf[_-]?token|token)\b(\s*[=:]\s*)["']?[A-Za-z0-9._~+/=-]{8,}["']?/gi, `$1$2${mask}`)
+    .replace(/(password|passwd|pwd|cookie|authorization)(["']?\s*[:=]\s*)["']?[^\s"',;}]+/gi, `$1$2${mask}`);
+  if (homeDir) out = out.split(homeDir).join('<用户目录>');
   return out;
+}
+
+function redactText(text, secrets) {
+  return redactSensitive(text, { secrets, mask: '***' });
 }
 
 function tailLines(file, count = 200, maxBytes = 512 * 1024) {
@@ -144,6 +156,7 @@ module.exports = {
   isPortFree,
   isPortListening,
   waitForPort,
+  redactSensitive,
   redactText,
   tailLines,
   appendRotating,

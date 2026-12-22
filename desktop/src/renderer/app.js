@@ -19,7 +19,10 @@ const PRESETS = [
 ];
 
 let S = null;
-let activeTab = 'overview';
+let activeTab = 'home';
+let moreSettingsOpen = false;
+let proxyChanging = false;
+const pendingConnections = new Set();
 let selectedId = null;
 let logsText = '';
 let localRules = null;
@@ -183,6 +186,12 @@ function runtimeOf(id) {
   return (S && S.runtime && S.runtime[id]) || { status: 'stopped' };
 }
 
+function retryHint(rt) {
+  if (!rt || !rt.retryAt) return '';
+  const sec = Math.max(1, Math.round((new Date(rt.retryAt).getTime() - Date.now()) / 1000));
+  return `（约 ${sec} 秒后自动重试）`;
+}
+
 function firstChar(name) {
   const trimmed = String(name || '').trim();
   return trimmed ? trimmed[0] : 'V';
@@ -200,7 +209,7 @@ async function boot() {
   render();
   window.hub.onState((state) => {
     S = state;
-    if (selectedId && !instanceById(selectedId)) selectedId = S.instances[0]?.id || null;
+    if (!instanceById(selectedId)) selectedId = S.instances[0]?.id || null;
     render();
     if (activeTab === 'logs' && selectedId) refreshLogs();
   });
@@ -235,11 +244,111 @@ async function boot() {
 /* ---------------- render shell ---------------- */
 
 function render() {
+  const home = activeTab === 'home';
+  $('#home').hidden = !home;
+  $('#workspace').hidden = home;
+  const more = $('#more-settings');
+  more.setAttribute('aria-expanded', String(moreSettingsOpen));
+  more.textContent = moreSettingsOpen ? '收起设置' : '更多设置';
+  $('#settings-nav').hidden = !moreSettingsOpen;
+  const page = home ? 'home' : ['overview', 'logs'].includes(activeTab) ? 'overview' : activeTab === 'routing' ? 'routing' : 'settings';
+  for (const button of $$('#settings-nav [data-page]')) {
+    if (page === button.dataset.page) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
+  const overlaps = S.pac?.overlaps || [];
+  const badge = $('#tab-overlap-badge');
+  badge.hidden = !overlaps.length;
+  badge.textContent = overlaps.length ? String(overlaps.length) : '';
+  if (home) {
+    overviewDirtyFor = null;
+    renderHome();
+    return;
+  }
+  $('#sidebar').hidden = !['overview', 'logs'].includes(activeTab);
   renderRail();
   renderHead();
   renderTabs();
   renderContent();
   renderStatusbar();
+}
+
+function proxyIsActive() {
+  return Boolean(S?.proxy?.active ?? S?.proxy?.ours);
+}
+
+async function toggleSystemProxy() {
+  if (!S || proxyChanging) return;
+  const enable = !proxyIsActive();
+  proxyChanging = true;
+  $('#proxy-toggle').disabled = true;
+  try {
+    const state = await api('setProxyEnabled', enable);
+    S = state;
+    if (proxyIsActive() === enable) {
+      toast('success', enable ? '已启用系统代理' : '已恢复原系统代理设置');
+    } else {
+      toast('error', '系统代理状态未更新，请在设置中检查');
+    }
+  } catch { /* api already reported the error */ }
+  finally {
+    proxyChanging = false;
+    render();
+  }
+}
+
+function renderHome() {
+  const toggle = $('#proxy-toggle');
+  toggle.setAttribute('aria-checked', String(proxyIsActive()));
+  toggle.disabled = proxyChanging;
+  const list = $('#home-instances');
+  const empty = $('#home-empty');
+  list.hidden = !S.instances.length;
+  empty.hidden = Boolean(S.instances.length);
+  if (!S.instances.length && !empty.childElementCount) empty.append(viewOnboarding());
+
+  const focusedId = list.contains(document.activeElement) ? document.activeElement.dataset.instanceId : null;
+  const fragment = document.createDocumentFragment();
+  for (const inst of S.instances) {
+    const rt = runtimeOf(inst.id);
+    const name = inst.name || '未命名';
+    const connected = rt.status === 'running';
+    const busy = pendingConnections.has(inst.id) || ['starting', 'auth', 'stopping'].includes(rt.status);
+    const action = connected ? '断开' : '连接';
+    const status = !inst.enabled && !connected && !busy ? '已停用' : STATUS_TEXT[rt.status] || '未连接';
+    const button = el('button', {
+      type: 'button',
+      class: `btn${connected || !inst.enabled || busy ? '' : ' primary'}`,
+      'aria-label': action + name,
+      dataset: { instanceId: inst.id },
+      text: action,
+      onclick: async () => {
+        pendingConnections.add(inst.id);
+        button.disabled = true;
+        try { await api(connected ? 'stopInstance' : 'startInstance', inst.id); }
+        catch { /* api already reported the error */ }
+        finally {
+          pendingConnections.delete(inst.id);
+          if (activeTab === 'home') renderHome();
+        }
+      },
+    });
+    button.disabled = busy || (!inst.enabled && !connected);
+    if (busy) button.textContent = '处理中';
+    fragment.append(el('li', { class: 'home-instance' }, [
+      el('div', { class: 'home-instance-main' }, [
+        el('strong', { text: name }),
+        el('span', { class: `home-instance-status ${rt.status}` }, [
+          el('span', { class: `status-dot ${rt.status}`, 'aria-hidden': 'true' }),
+          status,
+        ]),
+        rt.status === 'error' && rt.error ? el('span', { class: 'home-instance-error', text: rt.error + retryHint(rt) }) : null,
+      ]),
+      button,
+    ]));
+  }
+  list.replaceChildren(fragment);
+  if (focusedId) $$('#home-instances button').find((button) => button.dataset.instanceId === focusedId)?.focus({ preventScroll: true });
 }
 
 function renderRail() {
@@ -258,7 +367,7 @@ function renderRail() {
         const keepLogs = activeTab === 'logs';
         selectedId = inst.id;
         if (keepLogs) logsText = '';
-        else activeTab = 'overview';
+        activeTab = keepLogs ? 'logs' : 'overview';
         render();
         if (keepLogs) refreshLogs();
       },
@@ -283,14 +392,6 @@ function renderRail() {
     row.append(power);
     list.append(row);
   }
-  const on = Boolean(S.proxy && S.proxy.ours);
-  const toggle = $('#proxy-toggle');
-  toggle.classList.toggle('on', on);
-  toggle.title = on ? '系统代理已接管（点击恢复原设置）' : '系统代理未接管（点击接管）';
-  $('#proxy-state').textContent = on ? '已接管' : '未接管';
-  $('#proxy-dot').className = `proxy-dot${on ? ' on' : ''}`;
-  $('#global-routing').classList.toggle('current', activeTab === 'routing');
-  $('#rail-settings').classList.toggle('current', activeTab === 'settings');
 }
 
 function renderHead() {
@@ -305,7 +406,7 @@ function renderHead() {
   }
   if (activeTab === 'routing') {
     head.append(el('div', { class: 'head-main' }, [
-      el('div', { class: 'head-title', text: '全局分流' }),
+      el('div', { class: 'head-title', text: '分流与优先级' }),
       el('div', { class: 'head-sub plain', text: '所有网关的优先级、网段冲突与手动路由' }),
     ]));
     return;
@@ -347,18 +448,13 @@ function renderHead() {
 }
 
 function renderTabs() {
-  const globalView = activeTab === 'routing' || activeTab === 'settings';
-  const scope = $('#tab-scope');
-  if (scope) scope.textContent = globalView ? '全局' : '实例';
-  for (const tab of $$('.tab')) {
-    const isGlobal = tab.dataset.tab === 'routing' || tab.dataset.tab === 'settings';
-    tab.hidden = globalView ? !isGlobal : isGlobal;
+  const perGateway = ['overview', 'logs'].includes(activeTab);
+  $('#tabs').hidden = !perGateway;
+  for (const tab of $$('#tabs [data-tab]')) {
     tab.classList.toggle('active', tab.dataset.tab === activeTab);
+    if (tab.dataset.tab === activeTab) tab.setAttribute('aria-current', 'page');
+    else tab.removeAttribute('aria-current');
   }
-  const badge = $('#tab-overlap-badge');
-  const overlaps = S.pac?.overlaps || [];
-  badge.hidden = !overlaps.length;
-  if (overlaps.length) badge.textContent = String(overlaps.length);
 }
 
 function renderStatusbar() {
@@ -373,7 +469,7 @@ function renderStatusbar() {
   const right = $('#status-right');
   right.replaceChildren(
     el('span', { text: `在线 ${online}/${S.instances.length}` }),
-    el('span', { text: S.proxy?.ours ? '系统代理：已接管' : '系统代理：未接管' }),
+    el('span', { text: proxyIsActive() ? '系统代理：已启用' : '系统代理：未启用' }),
     el('span', { text: `v${S.appVersion || ''}` }),
   );
 }
@@ -473,7 +569,7 @@ function viewOverview() {
     ]),
     spec,
     rt.error ? el('div', { class: 'error-box' }, [
-      el('div', { text: rt.error }),
+      el('div', { text: rt.error + retryHint(rt) }),
       el('div', { style: 'margin-top:8px' }, [
         el('button', {
           class: 'btn small',
@@ -504,7 +600,7 @@ function viewOverview() {
       el('br'),
       `数据库 / 非浏览器工具：代理设为 SOCKS5 127.0.0.1:${inst.socksPort}，或添加端口转发后连本机端口。`,
       el('br'),
-      '多个网关网段重叠时，在「分流」里调优先级或用「手动路由」指定。',
+      '多个网关网段重叠时，在「分流与优先级」里调优先级或用「手动路由」指定。',
     ]),
   ]));
   return wrap;
@@ -530,7 +626,7 @@ function viewOverviewForwards(inst) {
   };
   const save = async () => {
     const forwards = collectForwardsFrom(list);
-    const invalid = validateForwards(forwards);
+    const invalid = validateForwards(forwards, inst.id);
     if (invalid) return toast('error', invalid);
     if (JSON.stringify(forwards) === JSON.stringify(inst.forwards || [])) {
       overviewDirtyFor = null;
@@ -999,18 +1095,15 @@ function viewSettings() {
     el('div', { class: 'set-group' }, [
       el('div', { class: 'set-row' }, [
         el('div', { class: 'txt' }, [
-          el('div', { class: 't', text: proxy.ours ? '已接管系统代理' : '系统代理未接管' }),
+          el('div', { class: 't', text: proxy.ours ? (proxy.active === false ? '已接管，但系统代理开关未启用' : '已接管系统代理') : '系统代理未接管' }),
           el('div', { class: 'd mono', text: proxy.autoConfigUrl || '未设置 PAC 地址' }),
+          el('div', { class: 'd mono', text: `未命中流量 → ${S.pac?.rules?.fallback || 'DIRECT'}` }),
         ]),
         el('div', { class: 'ctl' }, [
           el('button', {
             class: 'btn small',
-            onclick: async () => {
-              const state = await api('setProxyEnabled', !proxy.ours);
-              if (state) { S = state; render(); }
-              toast('success', proxy.ours ? '已恢复原系统代理' : '已接管系统代理');
-            },
-          }, [proxy.ours ? '恢复原设置' : '立即接管']),
+            onclick: toggleSystemProxy,
+          }, [proxyIsActive() ? '恢复原设置' : proxy.ours ? '启用系统代理' : '立即接管']),
         ]),
       ]),
       switchRow('跟随实例自动接管', '有实例连接时写入 PAC，全部断开后恢复原设置。', s.autoSystemProxy, async (e) => {
@@ -1025,6 +1118,22 @@ function viewSettings() {
         await api('saveSettings', { restoreOnExit: e.target.checked });
         toast('success', '已保存');
       }),
+      el('div', { class: 'set-row' }, [
+        el('div', { class: 'txt' }, [
+          el('div', { class: 't', text: '上游代理（Clash 等）' }),
+          el('div', { class: 'd', text: '未命中 VPN 资源的流量转给它，例如 Clash/mihomo 填 127.0.0.1:7897；留空则直连。填写后请在对方中关闭「系统代理」，否则两边会互相抢占。' }),
+        ]),
+        el('div', { class: 'ctl' }, [
+          el('input', { class: 'input', id: 'set-upstream', style: 'width:180px', value: s.upstreamProxy || '', placeholder: '127.0.0.1:7897' }),
+          el('button', {
+            class: 'btn small',
+            onclick: async () => {
+              await api('saveSettings', { upstreamProxy: $('#set-upstream').value.trim() });
+              toast('success', '已保存，分流规则已更新');
+            },
+          }, ['保存']),
+        ]),
+      ]),
     ]),
   ]));
 
@@ -1247,7 +1356,21 @@ function collectForwards() {
   return collectForwardsFrom($('#forward-list'));
 }
 
-function validateForwards(forwards) {
+function validateForwards(forwards, instanceId = null) {
+  const self = instanceId ? instanceById(instanceId) : null;
+  const tcpOwners = new Map();
+  const udpOwners = new Map();
+  for (const other of S?.instances || []) {
+    if (other.id === instanceId || !other.enabled) continue;
+    const name = other.name || '未命名';
+    tcpOwners.set(other.socksPort, `「${name}」的 SOCKS 端口`);
+    tcpOwners.set(other.httpPort, `「${name}」的 HTTP 端口`);
+    for (const f of other.forwards || []) {
+      const owner = `「${name}」的端口转发（${f.type === 'udp' ? 'UDP' : 'TCP'}）`;
+      if (f.type === 'udp') udpOwners.set(Number(f.localPort), owner);
+      else tcpOwners.set(Number(f.localPort), owner);
+    }
+  }
   const seen = new Set();
   for (const forward of forwards) {
     if (!Number.isInteger(forward.localPort) || forward.localPort < 1 || forward.localPort > 65535) {
@@ -1256,9 +1379,16 @@ function validateForwards(forwards) {
     if (!/^[^\s:]+:\d{1,5}$/.test(forward.remote) && !/^\[[^\]]+\]:\d{1,5}$/.test(forward.remote)) {
       return `内网目标需为 IP:端口 或 [IPv6]:端口：${forward.remote || '空'}`;
     }
-    const key = `${forward.type}:${forward.localPort}`;
-    if (seen.has(key)) return `本机端口重复：${forward.type.toUpperCase()} ${forward.localPort}`;
+    const type = forward.type === 'udp' ? 'udp' : 'tcp';
+    const key = `${type}:${forward.localPort}`;
+    if (seen.has(key)) return `本机端口重复：${type.toUpperCase()} ${forward.localPort}`;
     seen.add(key);
+    if (type === 'tcp' && self && (forward.localPort === self.socksPort || forward.localPort === self.httpPort)) {
+      const label = forward.localPort === self.socksPort ? 'SOCKS' : 'HTTP';
+      return `端口转发 TCP ${forward.localPort} 与本实例的 ${label} 端口冲突`;
+    }
+    const owner = (type === 'udp' ? udpOwners : tcpOwners).get(forward.localPort);
+    if (owner) return `端口转发 ${type.toUpperCase()} ${forward.localPort} 与${owner}冲突`;
   }
   return '';
 }
@@ -1267,7 +1397,7 @@ async function saveInstanceFromForm(event) {
   event.preventDefault();
   const id = $('#f-id').value || undefined;
   const forwards = collectForwards();
-  const forwardError = validateForwards(forwards);
+  const forwardError = validateForwards(forwards, $('#f-id').value || null);
   if (forwardError) return toast('error', forwardError);
   const payload = {
     id,
@@ -1301,7 +1431,7 @@ async function saveInstanceFromForm(event) {
   const result = await api('saveInstance', payload);
   $('#instance-dialog').close();
   selectedId = result.id;
-  activeTab = 'overview';
+  if (activeTab !== 'home') activeTab = 'overview';
   if (!id) {
     toast('success', '已添加，正在连接');
     api('startInstance', result.id).catch(() => {});
@@ -1348,22 +1478,21 @@ function wireEvents() {
     await api('stopAll');
     toast('success', '已断开全部网关');
   });
-  $('#global-routing').addEventListener('click', () => {
-    activeTab = 'routing';
+  $('#more-settings').addEventListener('click', () => {
+    if (!S) return;
+    moreSettingsOpen = !moreSettingsOpen;
+    if (!moreSettingsOpen) activeTab = 'home';
     render();
   });
-  $('#rail-settings').addEventListener('click', () => {
-    activeTab = 'settings';
-    render();
-  });
-  $('#proxy-toggle').addEventListener('click', async () => {
-    const target = !(S.proxy && S.proxy.ours);
-    const state = await api('setProxyEnabled', target);
-    if (state) { S = state; render(); }
-    toast('success', target ? '已接管系统代理，内网访问恢复' : '已恢复原系统代理，PAC 分流已暂停');
-  });
+  $('#proxy-toggle').addEventListener('click', toggleSystemProxy);
 
-  for (const tab of $$('.tab')) {
+  for (const tab of $$('#settings-nav [data-page]')) {
+    tab.addEventListener('click', () => {
+      activeTab = tab.dataset.page;
+      render();
+    });
+  }
+  for (const tab of $$('#tabs [data-tab]')) {
     tab.addEventListener('click', () => {
       activeTab = tab.dataset.tab;
       render();

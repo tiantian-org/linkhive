@@ -69,6 +69,50 @@ test('invalid server and rates are rejected', () => {
   assert.ok(validateInstance(badCidr, [], true).errors.some((e) => e.includes('补充网段')));
 });
 
+test('forward ports cannot collide with proxy or other listeners', () => {
+  const a = defaultInstance({
+    name: 'a', server: '1.1.1.1', username: 'u', socksPort: 1080, httpPort: 8888,
+    forwards: [{ type: 'tcp', localPort: 15432, remote: '10.0.0.1:5432' }],
+  });
+  const own = defaultInstance({
+    name: 'b', server: '2.2.2.2', username: 'u', socksPort: 1081, httpPort: 8889,
+    forwards: [{ type: 'tcp', localPort: 8889, remote: '10.0.0.1:80' }],
+  });
+  assert.ok(validateInstance(own, [a], true).errors.some((e) => e.includes('本实例的 HTTP 端口')));
+
+  const udpOk = defaultInstance({
+    name: 'c', server: '3.3.3.3', username: 'u', socksPort: 1082, httpPort: 8890,
+    forwards: [{ type: 'udp', localPort: 8890, remote: '10.0.0.1:53' }],
+  });
+  assert.strictEqual(validateInstance(udpOk, [a], true).errors.length, 0);
+
+  const otherProxy = defaultInstance({
+    name: 'd', server: '4.4.4.4', username: 'u', socksPort: 1083, httpPort: 8891,
+    forwards: [{ type: 'tcp', localPort: 1080, remote: '10.0.0.1:80' }],
+  });
+  assert.ok(validateInstance(otherProxy, [a], true).errors.some((e) => e.includes('SOCKS 端口')));
+
+  const proxyVsForward = defaultInstance({
+    name: 'e', server: '5.5.5.5', username: 'u', socksPort: 1084, httpPort: 15432, forwards: [],
+  });
+  assert.ok(validateInstance(proxyVsForward, [a], true).errors.some((e) => e.includes('端口转发')));
+
+  const forwardVsForward = defaultInstance({
+    name: 'f', server: '6.6.6.6', username: 'u', socksPort: 1085, httpPort: 8892,
+    forwards: [{ type: 'tcp', localPort: 15432, remote: '10.0.0.1:80' }],
+  });
+  assert.ok(validateInstance(forwardVsForward, [a], true).errors.some((e) => e.includes('端口转发')));
+
+  const duplicate = defaultInstance({
+    name: 'g', server: '7.7.7.7', username: 'u', socksPort: 1086, httpPort: 8893,
+    forwards: [
+      { type: 'tcp', localPort: 20000, remote: '10.0.0.1:80' },
+      { type: 'tcp', localPort: 20000, remote: '10.0.0.2:80' },
+    ],
+  });
+  assert.ok(validateInstance(duplicate, [], true).errors.some((e) => e.includes('重复')));
+});
+
 test('legacy profile import remaps names and keeps secrets empty', () => {
   const { store } = tempStore();
   const added = store.importProfile({

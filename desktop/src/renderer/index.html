@@ -8,58 +8,58 @@
 </head>
 <body>
   <div id="app">
-    <aside id="sidebar">
-      <div class="sidebar-brand">
-        <img src="assets/icon.png" alt="">
-        <div>
-          <div class="brand-name">VPN Hub</div>
-          <div class="brand-sub">多 VPN 聚合助手</div>
+    <header class="app-header">
+      <span class="app-brand">VPN Hub</span>
+      <button type="button" id="more-settings" class="btn" aria-expanded="false" aria-controls="settings-nav">更多设置</button>
+    </header>
+    <nav id="settings-nav" aria-label="更多设置" hidden>
+      <button type="button" class="tab" data-page="home" aria-current="page">连接</button>
+      <button type="button" class="tab" data-page="overview">常用配置</button>
+      <button type="button" class="tab" data-page="routing">分流与优先级<span id="tab-overlap-badge" class="tab-badge" hidden></span></button>
+      <button type="button" class="tab" data-page="settings">设置</button>
+    </nav>
+    <main id="home">
+      <div class="home-panel">
+        <div class="home-heading">
+          <h1>网络代理</h1>
+          <div class="home-proxy">
+            <span id="proxy-label">系统代理</span>
+            <button type="button" id="proxy-toggle" role="switch" aria-labelledby="proxy-label" aria-checked="false" disabled>
+              <span class="proxy-track" aria-hidden="true"></span>
+            </button>
+          </div>
         </div>
+        <ul id="home-instances" aria-label="VPN 列表" role="list"></ul>
+        <div id="home-empty" hidden></div>
       </div>
-
-      <div class="sidebar-section">
-        <span>网关</span>
-        <button id="rail-add" class="link-btn">+ 添加</button>
-      </div>
-      <div id="rail-instances" class="sidebar-list"></div>
-
-      <div class="sidebar-actions">
-        <div class="side-big-actions">
-          <button id="rail-start-all" class="btn-dark">全部连接</button>
-          <button id="rail-stop-all" class="btn-dark">全部断开</button>
-        </div>
-        <button id="global-routing" class="side-row">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6 6h12M6 6l6 11M18 6l-6 11"/><circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="12" cy="18" r="2"/></svg>
-          <span class="side-label">全局分流</span>
-        </button>
-        <button id="proxy-toggle" class="side-row proxy-toggle" title="接管 / 恢复系统代理">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 3l7.5 3v5.4c0 4.6-3.1 7.7-7.5 9.6-4.4-1.9-7.5-5-7.5-9.6V6z"/></svg>
-          <span class="side-label">系统代理</span>
-          <span id="proxy-state" class="side-state">未接管</span>
-          <span id="proxy-dot" class="proxy-dot"></span>
-        </button>
-        <button id="rail-settings" class="side-row">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 12h2M10 12h10M4 17h10M18 17h2"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="17" r="2"/></svg>
-          <span class="side-label">设置</span>
-        </button>
-      </div>
-    </aside>
-
-    <main id="main">
-      <header id="main-head"></header>
-      <nav id="tabs">
-        <span id="tab-scope" class="tab-scope">实例</span>
-        <button class="tab" data-tab="overview">概览</button>
-        <button class="tab" data-tab="logs">日志</button>
-        <button class="tab" data-tab="routing">分流<span id="tab-overlap-badge" class="tab-badge" hidden></span></button>
-        <button class="tab" data-tab="settings">设置</button>
-      </nav>
-      <div id="content"></div>
-      <footer id="statusbar">
-        <span id="status-left"></span>
-        <span id="status-right"></span>
-      </footer>
     </main>
+    <div id="workspace" hidden>
+      <aside id="sidebar">
+        <div class="sidebar-section">
+          <span>网关</span>
+          <button id="rail-add" class="link-btn">+ 添加</button>
+        </div>
+        <div id="rail-instances" class="sidebar-list"></div>
+        <div class="sidebar-actions">
+          <div class="side-big-actions">
+            <button id="rail-start-all" class="btn-dark">全部连接</button>
+            <button id="rail-stop-all" class="btn-dark">全部断开</button>
+          </div>
+        </div>
+      </aside>
+      <main id="main">
+        <header id="main-head"></header>
+        <nav id="tabs" aria-label="分类下的页面">
+          <button class="tab" data-tab="overview">网关与转发</button>
+          <button class="tab" data-tab="logs">连接日志</button>
+        </nav>
+        <div id="content"></div>
+        <footer id="statusbar">
+          <span id="status-left"></span>
+          <span id="status-right"></span>
+        </footer>
+      </main>
+    </div>
   </div>
 
   <div id="toasts" class="toast-wrap"></div>

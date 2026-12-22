@@ -9,6 +9,7 @@ const CONFIG_VERSION = 2;
 
 const DEFAULT_SETTINGS = {
   pacPort: 18091,
+  upstreamProxy: '',
   autoSystemProxy: true,
   protectProxy: true,
   restoreOnExit: true,
@@ -59,6 +60,7 @@ function defaultInstance(overrides = {}) {
 function normalizeState(raw) {
   const state = raw && typeof raw === 'object' ? raw : {};
   const settings = { ...DEFAULT_SETTINGS, ...(state.settings || {}) };
+  settings.upstreamProxy = typeof settings.upstreamProxy === 'string' ? settings.upstreamProxy.trim() : '';
   const instances = Array.isArray(state.instances)
     ? state.instances.map((item) => normalizeInstance(item))
     : [];
@@ -107,6 +109,14 @@ function normalizeInstance(raw) {
   return inst;
 }
 
+function forwardProto(forward) {
+  return forward && forward.type === 'udp' ? 'udp' : 'tcp';
+}
+
+function protoLabel(proto) {
+  return proto === 'udp' ? 'UDP' : 'TCP';
+}
+
 function validateInstance(inst, allInstances = [], deviceProfilePresent = false) {
   const errors = [];
   const warnings = [];
@@ -122,22 +132,49 @@ function validateInstance(inst, allInstances = [], deviceProfilePresent = false)
     if (!Number.isInteger(port) || port < 1 || port > 65535) errors.push(`${field === 'socksPort' ? 'SOCKS' : 'HTTP'} 端口不合法`);
   }
   if (inst.socksPort === inst.httpPort) errors.push('SOCKS 端口和 HTTP 端口不能相同');
-  const portOwners = new Map();
+  const tcpOwners = new Map();
+  const udpOwners = new Map();
   for (const other of allInstances) {
-    if (!other.enabled || other.id === inst.id) continue;
-    for (const field of ['socksPort', 'httpPort']) {
-      portOwners.set(other[field], `${other.name || '未命名'} 的 ${field === 'socksPort' ? 'SOCKS' : 'HTTP'} 端口`);
+    if (!other || !other.enabled || other.id === inst.id) continue;
+    const otherName = other.name || '未命名';
+    tcpOwners.set(other.socksPort, `「${otherName}」的 SOCKS 端口`);
+    tcpOwners.set(other.httpPort, `「${otherName}」的 HTTP 端口`);
+    for (const f of other.forwards || []) {
+      const owner = `「${otherName}」的端口转发（${protoLabel(forwardProto(f))}）`;
+      if (forwardProto(f) === 'udp') udpOwners.set(Number(f.localPort), owner);
+      else tcpOwners.set(Number(f.localPort), owner);
     }
   }
-  for (const field of ['socksPort', 'httpPort']) {
-    const owner = portOwners.get(inst[field]);
-    if (owner && inst.enabled) errors.push(`端口 ${inst[field]} 与 ${owner} 冲突`);
-  }
+  const ownProxy = new Map();
+  if (Number.isInteger(inst.socksPort)) ownProxy.set(inst.socksPort, 'SOCKS 端口');
+  if (Number.isInteger(inst.httpPort)) ownProxy.set(inst.httpPort, 'HTTP 端口');
+  const seenForward = new Set();
   for (const forward of inst.forwards || []) {
-    if (forward.localPort < 1 || forward.localPort > 65535) errors.push(`端口转发 ${forward.localPort} 不合法`);
+    const port = Number(forward.localPort);
+    const proto = forwardProto(forward);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      errors.push(`端口转发 ${forward.localPort} 不合法`);
+    } else {
+      const key = `${proto}:${port}`;
+      if (seenForward.has(key)) {
+        errors.push(`端口转发重复：${protoLabel(proto)} ${port}`);
+      } else {
+        seenForward.add(key);
+        if (proto === 'tcp' && ownProxy.has(port)) {
+          errors.push(`端口转发 TCP ${port} 与本实例的 ${ownProxy.get(port)}冲突`);
+        } else if (inst.enabled) {
+          const owner = (proto === 'udp' ? udpOwners : tcpOwners).get(port);
+          if (owner) errors.push(`端口转发 ${protoLabel(proto)} ${port} 与${owner}冲突`);
+        }
+      }
+    }
     if (!/^[^\s:]+:\d{1,5}$/.test(forward.remote) && !/^\[[^\]]+\]:\d{1,5}$/.test(forward.remote)) {
       errors.push(`端口转发目标需为 host:port：${forward.remote}`);
     }
+  }
+  for (const field of ['socksPort', 'httpPort']) {
+    const owner = tcpOwners.get(inst[field]);
+    if (owner && inst.enabled) errors.push(`端口 ${inst[field]} 与${owner}冲突`);
   }
   for (const cidr of inst.extraRoutes) {
     if (!parseCidr(cidr)) errors.push(`补充网段格式不正确：${cidr}`);

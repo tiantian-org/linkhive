@@ -1,5 +1,7 @@
 'use strict';
 
+const { redactSensitive: redactBase } = require('./util');
+
 const STATUS_TEXT = {
   stopped: '未连接',
   starting: '启动中',
@@ -10,18 +12,7 @@ const STATUS_TEXT = {
 };
 
 function redactSensitive(text, { secrets = [], homeDir = '' } = {}) {
-  let out = String(text ?? '');
-  for (const secret of secrets) {
-    if (secret && String(secret).length >= 6) out = out.split(String(secret)).join('<已隐藏>');
-  }
-  out = out
-    .replace(/pNote=\S+/gi, 'pNote=<已隐藏>')
-    .replace(/(TWFID|twfid)(\s*[=:]\s*)["']?[0-9a-fA-F]{8,}["']?/g, '$1$2<已隐藏>')
-    .replace(/\b(hid|hardid)(\s*[=:]\s*)["']?[0-9a-fA-F]{16,}["']?/gi, '$1$2<已隐藏>')
-    .replace(/\b([0-9A-F]{2}:){5}[0-9A-F]{2}\b/gi, '**:**:**:**:**:**')
-    .replace(/(password|passwd|pwd|cookie|authorization)(["']?\s*[:=]\s*)["']?[^\s"',;}]+/gi, '$1$2<已隐藏>');
-  if (homeDir) out = out.split(homeDir).join('<用户目录>');
-  return out;
+  return redactBase(text, { secrets, homeDir, mask: '<已隐藏>' });
 }
 
 function table(headers, rows) {
@@ -96,6 +87,9 @@ function buildDiagnostics({ state, logs = {}, secrets = [], hint = '', env = {} 
   lines.push(`- 由 VPN Hub 接管：${proxy.ours ? '是' : '否'}`);
   lines.push(`- 接管备份存在：${proxy.backupExists ? '是' : '否'}`);
   lines.push(`- 系统代理服务器：${redact(proxy.proxyServer || '(无)')}`);
+  lines.push(`- 系统代理开关：${proxy.proxyEnable === undefined ? '未知' : String(proxy.proxyEnable) === '1' ? '开启' : '关闭（此时 PAC 不生效）'}`);
+  lines.push(`- 上游代理：${redact(settings.upstreamProxy || '(未设置，未命中流量直连)')}`);
+  lines.push(`- PAC 兜底：${redact((pac.rules && pac.rules.fallback) || 'DIRECT')}`);
   lines.push(`- PAC 服务：127.0.0.1:${pac.port || '-'}，${(pac.rules && pac.rules.ranges) || 0} 网段 / ${(pac.rules && pac.rules.domains) || 0} 域名 / ${(pac.rules && ((pac.rules.manualIp || 0) + (pac.rules.manualDomain || 0))) || 0} 手动规则，${pac.bytes || 0} 字节`);
   if ((pac.overlaps || []).length) {
     lines.push(`- 网段冲突：${pac.overlaps.slice(0, 6).map((o) => `${o.pair} → ${o.winner}（${o.overlapText}）`).join('；')}`);
