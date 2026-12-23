@@ -72,6 +72,8 @@ type Deps struct {
 	GetSettings func() config.Settings
 	// RequestAuthCode asks the user for a dynamic password. It may be nil.
 	RequestAuthCode func(inst config.Instance, challenge prelogin.Challenge) (string, error)
+	// PreloginLogin performs the EasyConnect prelogin. Defaults to prelogin.Login.
+	PreloginLogin func(ctx context.Context, opts prelogin.LoginOptions) (*prelogin.LoginResult, error)
 	// Runner starts the child processes. Defaults to the os/exec runner.
 	Runner Runner
 	// Now returns the current time. Defaults to time.Now.
@@ -104,6 +106,10 @@ type runtime struct {
 
 	// retryGen invalidates a pending retry when it is replaced.
 	retryGen int
+
+	// cancelStart cancels an in-flight runStart (including prelogin and OTP prompts).
+	cancelStart context.CancelFunc
+	startGen    int
 }
 
 // resourceEntry is one cached resource list.
@@ -152,6 +158,7 @@ type Manager struct {
 	stopPollInterval time.Duration
 	retryDelayFn     func(attempt int) int
 	startFn          func(id string, auto bool) (map[string]any, error)
+	cleanupScriptFn  func(ctx context.Context, script string) error
 }
 
 const (
@@ -194,6 +201,7 @@ func NewManager(deps Deps) *Manager {
 		portPollInterval: 400 * time.Millisecond,
 		stopTimeout:      4 * time.Second,
 		stopPollInterval: 120 * time.Millisecond,
+		cleanupScriptFn:  runPowerShellCleanupScript,
 	}
 	m.resourceDir = filepath.Join(deps.DataDir, "resources")
 	m.generatedDir = filepath.Join(deps.DataDir, "generated")
@@ -609,6 +617,23 @@ func (m *Manager) startInternal(id string, auto bool) (map[string]any, error) {
 
 // runStart performs the actual start sequence of one instance.
 func (m *Manager) runStart(inst *config.Instance) (map[string]any, error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	m.mu.Lock()
+	rt := m.runtimeOfLocked(inst.ID)
+	rt.startGen++
+	startGen := rt.startGen
+	rt.cancelStart = cancel
+	m.mu.Unlock()
+	defer func() {
+		cancel()
+		m.mu.Lock()
+		rt := m.runtimeOfLocked(inst.ID)
+		if rt.startGen == startGen {
+			rt.cancelStart = nil
+		}
+		m.mu.Unlock()
+	}()
+
 	if err := m.ensurePortsFree(inst); err != nil {
 		return nil, err
 	}
@@ -634,19 +659,24 @@ func (m *Manager) runStart(inst *config.Instance) (map[string]any, error) {
 		m.log(inst, loginLine, false)
 
 		opts := prelogin.LoginOptions{
-			Server:         inst.Server,
-			Port:           inst.ServerPort,
-			Username:       inst.Username,
-			Password:       password,
-			TOTPSecret:     totpSecret,
-			Device:         m.deviceProfile(),
-			ManualTwfid:    manualTwfid,
-			Log:            func(line string) { m.log(inst, line, false) },
-			RequestCode:    func(challenge prelogin.Challenge) (string, error) { return m.requestAuthCode(inst, challenge) },
+			Server:      inst.Server,
+			Port:        inst.ServerPort,
+			Username:    inst.Username,
+			Password:    password,
+			TOTPSecret:  totpSecret,
+			Device:      m.deviceProfile(),
+			ManualTwfid: manualTwfid,
+			Log:         func(line string) { m.log(inst, line, false) },
+			RequestCode: func(challenge prelogin.Challenge) (string, error) {
+				return m.requestAuthCodeWithContext(ctx, inst, challenge)
+			},
 			Timeout:        loginTimeout,
 			MaxOtpAttempts: maxOtpAttempts,
 		}
-		result, err := prelogin.Login(context.Background(), opts)
+		result, err := m.preloginLogin(ctx, opts)
+		if err != nil && ctx.Err() != nil {
+			return nil, cancelledAuthError()
+		}
 		if err != nil {
 			var authErr *prelogin.AuthError
 			if !errors.As(err, &authErr) || authErr.Code != "HID_REQUIRED" {
@@ -664,8 +694,11 @@ func (m *Manager) runStart(inst *config.Instance) (map[string]any, error) {
 				m.log(inst, "已按官方算法本机计算设备特征码，重试登录", false)
 			}
 			opts.Device = deviceFromProfile(profile)
-			result, err = prelogin.Login(context.Background(), opts)
+			result, err = m.preloginLogin(ctx, opts)
 			if err != nil {
+				if ctx.Err() != nil {
+					return nil, cancelledAuthError()
+				}
 				return nil, err
 			}
 		}
@@ -692,6 +725,12 @@ func (m *Manager) runStart(inst *config.Instance) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	m.mu.Lock()
+	cancelled := ctx.Err() != nil || !m.desired[inst.ID]
+	m.mu.Unlock()
+	if cancelled {
+		return nil, cancelledAuthError()
+	}
 	env := m.childEnv(twfid, password, totpSecret)
 	proc, err := m.runner.Start(Spec{
 		Binary:     m.deps.BinaryPath,
@@ -705,7 +744,7 @@ func (m *Manager) runStart(inst *config.Instance) (map[string]any, error) {
 
 	exited := make(chan ExitInfo, 1)
 	m.mu.Lock()
-	rt := m.runtimeOfLocked(inst.ID)
+	rt = m.runtimeOfLocked(inst.ID)
 	rt.child = proc
 	rt.pid = proc.PID()
 	rt.startedAt = m.now().UTC().Format(isoLayout)
@@ -861,6 +900,48 @@ func (m *Manager) storeDeviceProfile(profile *hardid.Profile) error {
 		"sourceFile":  profile.SourceFile,
 		"updatedAt":   profile.UpdatedAt,
 	})
+}
+
+// preloginLogin runs the EasyConnect prelogin using the injected function or default.
+func (m *Manager) preloginLogin(ctx context.Context, opts prelogin.LoginOptions) (*prelogin.LoginResult, error) {
+	if m.deps.PreloginLogin != nil {
+		return m.deps.PreloginLogin(ctx, opts)
+	}
+	return prelogin.Login(ctx, opts)
+}
+
+// cancelledAuthError builds the error used when a start is cancelled by Stop.
+func cancelledAuthError() *prelogin.AuthError {
+	return &prelogin.AuthError{Code: "AUTH_CANCELLED", Message: "已取消动态口令输入"}
+}
+
+// requestAuthCodeWithContext waits for an OTP code or cancels promptly with the start context.
+func (m *Manager) requestAuthCodeWithContext(ctx context.Context, inst *config.Instance, challenge prelogin.Challenge) (string, error) {
+	if ctx.Err() != nil {
+		return "", cancelledAuthError()
+	}
+	type otpResult struct {
+		code string
+		err  error
+	}
+	done := make(chan otpResult, 1)
+	go func() {
+		code, err := m.requestAuthCode(inst, challenge)
+		done <- otpResult{code: code, err: err}
+	}()
+	select {
+	case <-ctx.Done():
+		return "", cancelledAuthError()
+	case res := <-done:
+		if res.err != nil {
+			var authErr *prelogin.AuthError
+			if errors.As(res.err, &authErr) {
+				return "", authErr
+			}
+			return "", res.err
+		}
+		return res.code, nil
+	}
 }
 
 // requestAuthCode asks the user for a dynamic password.
@@ -1208,7 +1289,11 @@ func (m *Manager) Stop(instanceID string) error {
 	m.clearRetryLocked(instanceID)
 	rt.restarts = 0
 	proc := rt.child
+	cancelStart := rt.cancelStart
 	m.mu.Unlock()
+	if cancelStart != nil {
+		cancelStart()
+	}
 
 	if proc == nil {
 		m.mu.Lock()

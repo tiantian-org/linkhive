@@ -3,7 +3,6 @@
 !/frontend/dist/.gitkeep
 /frontend/wailsjs/
 /build/bin/
-/build/appicon.png
 /build/windows/info.json
 /build/windows/wails.exe.manifest
 /build/windows/installer/wails_tools.nsh

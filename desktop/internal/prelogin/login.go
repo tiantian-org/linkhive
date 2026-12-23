@@ -256,7 +256,7 @@ func Login(ctx context.Context, opts LoginOptions) (*LoginResult, error) {
 		url:    gatewayURL(opts.Server, opts.Port, "/por/login_psw.csp?anti_replay=1&encrypt=1"),
 		method: http.MethodPost,
 		headers: map[string]string{
-			"Cookie": "TWFID=" + twfid,
+			"Cookie":       "TWFID=" + twfid,
 			"Content-Type": "application/x-www-form-urlencoded",
 		},
 		body: form(url.Values{
@@ -376,7 +376,7 @@ func Login(ctx context.Context, opts LoginOptions) (*LoginResult, error) {
 						continue
 					}
 				}
-				result, err := submitChallenge(ctx, client, opts.Server, opts.Port, twfid, challenge.Kind, code, log)
+				result, err := submitChallenge(ctx, client, opts.Server, opts.Port, twfid, challenge.Kind, code, opts.Timeout, log)
 				if err != nil {
 					var authErr *AuthError
 					if !asAuthError(err, &authErr) || authErr.Code != "CODE_INVALID" {
@@ -559,18 +559,21 @@ var challengeSpecs = map[string]struct {
 }
 
 var invalidCodeAuth = map[int]bool{
-	0:                    true,
-	AuthChallengeFailed:  true,
-	AuthTokenFailed:      true,
-	AuthChallengeTimeout: true,
-	AuthSMSTimeout:       true,
-	AuthWrongPhone:       true,
-	AuthNotMatchPhone:    true,
+	0:                     true,
+	AuthChallengeFailed:   true,
+	AuthTokenFailed:       true,
+	AuthChallengeTimeout:  true,
+	AuthSMSTimeout:        true,
+	AuthWrongPhone:        true,
+	AuthNotMatchPhone:     true,
 	AuthVerifycodeTimeout: true,
 }
 
 // submitChallenge posts a dynamic password or token to the gateway.
-func submitChallenge(ctx context.Context, client *http.Client, server string, port int, twfid, kind, code string, log func(string)) (challengeResult, error) {
+func submitChallenge(ctx context.Context, client *http.Client, server string, port int, twfid, kind, code string, timeout time.Duration, log func(string)) (challengeResult, error) {
+	if timeout <= 0 {
+		timeout = 40 * time.Second
+	}
 	spec, ok := challengeSpecs[kind]
 	if !ok {
 		return challengeResult{}, errorf("AUTH_UNSUPPORTED", "不支持的认证挑战：%s", kind)
@@ -620,7 +623,7 @@ func submitChallenge(ctx context.Context, client *http.Client, server string, po
 		}
 		return challengeResult{}, errorf("AUTH_FAILED", "%s", message)
 	}
-	rc, err := FetchRCList(ctx, server, port, nextTwfid, 40*time.Second)
+	rc, err := FetchRCList(ctx, server, port, nextTwfid, timeout)
 	if err != nil {
 		return challengeResult{}, err
 	}

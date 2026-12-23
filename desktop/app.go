@@ -4,11 +4,13 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,6 +20,7 @@ import (
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"github.com/tiantian-org/linkhive/desktop/internal/config"
+	"github.com/tiantian-org/linkhive/desktop/internal/desktoputil"
 	"github.com/tiantian-org/linkhive/desktop/internal/instance"
 	"github.com/tiantian-org/linkhive/desktop/internal/mcp"
 	"github.com/tiantian-org/linkhive/desktop/internal/prelogin"
@@ -27,7 +30,8 @@ import (
 )
 
 // appVersion is the version reported to the renderer and the MCP server.
-const appVersion = "0.3.0"
+// It is overridden at link time via -X main.appVersion=<version>.
+var appVersion = "0.3.0"
 
 // appID is the Windows application identifier used for the single instance
 // lock and the login item.
@@ -47,8 +51,20 @@ var statusText = map[string]string{
 type authChallenge struct {
 	instanceID string
 	payload    map[string]any
+	seq        uint64
+	delivered  bool
 	resolve    func(code string)
 	reject     func(err error)
+}
+
+// resourceRefresher is the slice of instance.Manager used by the background
+// resource/network recovery logic.
+type resourceRefresher interface {
+	RuntimeOf(id string) map[string]any
+	RefreshResources(id string, silent bool) (map[string]any, error)
+	Restart(id string) error
+	LogLine(id, line string)
+	RetryNow(reason string) bool
 }
 
 // App is the single Wails binding facade. Every exported method is reachable
@@ -58,6 +74,21 @@ type App struct {
 
 	ctx context.Context
 
+	coreOnce   sync.Once
+	initCoreFn func()
+
+	emitFn           func(name string, payload any)
+	showWindowFn     func()
+	hideWindowFn     func()
+	quitFn           func()
+	applyMCPHook     func()
+	instanceStatesFn func() map[string]any
+	networkOnlineFn  func() bool
+
+	stopCh       chan struct{}
+	stopOnce     sync.Once
+	shutdownOnce sync.Once
+
 	dataDir string
 	store   *config.Store
 	pac     *sysproxy.PACServer
@@ -65,10 +96,15 @@ type App struct {
 	manager *instance.Manager
 	mcp     *mcp.Server
 
+	tray *tray
+
 	rendererReady bool
 	quitting      bool
 
-	pendingAuth map[string]*authChallenge
+	pendingAuth        map[string]*authChallenge
+	authSeq            uint64
+	authTimeout        time.Duration
+	binaryVersionCache string
 
 	lastPAC        string
 	lastRules      routing.Rules
@@ -80,7 +116,12 @@ type App struct {
 	proxyManual string
 	proxyWatch  sysproxy.WatchState
 
-	stateTimer  *time.Timer
+	resourceRefreshing bool
+	refreshRetryCount  int
+	refreshRetryTimer  *time.Timer
+	refreshRetryDelay  time.Duration
+
+	stateTimer   *time.Timer
 	rebuildTimer *time.Timer
 }
 
@@ -94,6 +135,8 @@ func NewApp() *App {
 		dataDir:     dataDir,
 		pendingAuth: map[string]*authChallenge{},
 		proxyWatch:  sysproxy.InitialWatchState(),
+		authTimeout: 5 * time.Minute,
+		stopCh:      make(chan struct{}),
 	}
 }
 
@@ -101,13 +144,33 @@ func NewApp() *App {
 
 // startup is called by Wails once the runtime is ready.
 func (a *App) startup(ctx context.Context) {
-	a.ctx = ctx
+	a.setCtx(ctx)
+	a.ensureCore()
+}
 
+// ensureCore runs the one-time core initialization exactly once. Wails IPC
+// handlers may be invoked before OnStartup finishes, so GetState and bindings
+// call it and block until initialization completes.
+func (a *App) ensureCore() {
+	a.coreOnce.Do(func() {
+		if a.initCoreFn != nil {
+			a.initCoreFn()
+			return
+		}
+		a.defaultInitCore()
+	})
+}
+
+// defaultInitCore initializes config, PAC, system proxy, instance manager, MCP
+// and background workers.
+func (a *App) defaultInitCore() {
 	store := config.NewStore(a.dataDir, secret.NewWithDataDir(a.dataDir))
 	if _, err := store.Load(); err != nil {
 		a.notify("error", "读取配置失败："+err.Error())
 	}
+	a.mu.Lock()
 	a.store = store
+	a.mu.Unlock()
 
 	a.pac = sysproxy.NewPACServer()
 	port := store.Settings().PacPort
@@ -134,12 +197,16 @@ func (a *App) startup(ctx context.Context) {
 		a.emit("hub:log", map[string]any{"id": id, "line": line})
 	})
 	a.manager.OnStateChange(func() {
+		if a.isQuitting() {
+			return
+		}
+		a.cancelInactiveAuthChallenges()
 		a.sendState()
 		a.scheduleRebuild()
 		if store.Settings().AutoSystemProxy {
 			go a.tryEnableProxy()
 		}
-		if !a.anyInstanceActive() {
+		if !a.anyInstanceRunning() {
 			go a.restoreProxyIfIdle()
 		}
 	})
@@ -158,15 +225,28 @@ func (a *App) startup(ctx context.Context) {
 		CallTool:  a.callMcpTool,
 	})
 
+	a.recoverStartupProxy()
 	a.rebuildPAC(false)
-	a.applyMCP()
+	a.runApplyMCP()
+	a.applyLoginItem()
 	a.startProxyWatchdog()
 	a.startResourceAutoRefresh()
+	a.startNetworkWatch()
 	a.startTray()
+	a.startHousekeeping()
 
 	if store.Settings().AutoConnect {
 		go func() {
-			time.Sleep(1200 * time.Millisecond)
+			timer := time.NewTimer(1200 * time.Millisecond)
+			defer timer.Stop()
+			select {
+			case <-timer.C:
+			case <-a.stopCh:
+				return
+			}
+			if a.isQuitting() {
+				return
+			}
 			_, _ = a.manager.StartAll(true)
 			go a.tryEnableProxy()
 			a.scheduleRebuild()
@@ -174,64 +254,147 @@ func (a *App) startup(ctx context.Context) {
 	}
 }
 
-// domReady is called once the frontend finished loading.
+// recoverStartupProxy restores the original proxy settings after an unclean
+// exit, drops stale backups when a foreign PAC owns the setting, and warns when
+// a leftover local PAC is configured without a backup.
+func (a *App) recoverStartupProxy() {
+	if a.proxy == nil {
+		return
+	}
+	state, err := a.proxy.State()
+	if err != nil {
+		return
+	}
+	if state.BackupExists {
+		_, _ = a.proxy.Restore(a.ownProxyPrefixes())
+		return
+	}
+	if leftoverPACPattern.MatchString(state.AutoConfigURL) {
+		a.notify("info", "检测到上一次运行残留的本地 PAC 设置，接管或退出时会统一处理。")
+	}
+}
+
+var leftoverPACPattern = regexp.MustCompile(`^http://127\.0\.0\.1:\d+/routes\.pac`)
+
+// domReady is called once the frontend finished loading. A reload resets the
+// renderer delivery flags so pending challenges are redelivered once.
 func (a *App) domReady(ctx context.Context) {
-	a.ctx = ctx
+	a.setCtx(ctx)
+	a.mu.Lock()
+	a.rendererReady = false
+	for _, item := range a.pendingAuth {
+		item.delivered = false
+	}
+	a.mu.Unlock()
 }
 
 // onSecondInstance brings the existing window to the front.
 func (a *App) onSecondInstance(options options.SecondInstanceData) {
-	if a.ctx == nil {
-		return
-	}
-	wailsruntime.WindowShow(a.ctx)
-	wailsruntime.WindowUnminimise(a.ctx)
+	a.showWindow()
 }
 
-// shouldHideOnClose reports whether closing the window should hide it instead
-// of terminating the application.
+// shouldHideOnClose reports whether closing the window hides it and keeps VPN
+// connections and the tray running. Wails cannot recreate a destroyed native
+// window, so non-quitting closes always hide to the tray.
 func (a *App) shouldHideOnClose() bool {
-	a.mu.Lock()
-	quitting := a.quitting
-	a.mu.Unlock()
-	if quitting || a.store == nil {
-		return false
-	}
-	return a.store.Settings().CloseToTray
+	return !a.isQuitting()
 }
 
-// beforeClose hides the window instead of quitting when the user asked for it.
+// beforeClose hides the window instead of quitting while the app is running.
 func (a *App) beforeClose(ctx context.Context) bool {
-	if ctx == nil || !a.shouldHideOnClose() {
+	if !a.shouldHideOnClose() {
 		return false
 	}
-	wailsruntime.WindowHide(ctx)
+	if a.hideWindowFn != nil {
+		a.hideWindowFn()
+	} else if ctx != nil {
+		wailsruntime.WindowHide(ctx)
+	}
 	return true
 }
 
 // shutdown stops the background workers when the application exits.
 func (a *App) shutdown(ctx context.Context) {
+	a.shutdownOnce.Do(func() {
+		a.doShutdown()
+	})
+}
+
+func (a *App) doShutdown() {
 	a.mu.Lock()
 	a.quitting = true
+	for _, timer := range []*time.Timer{a.stateTimer, a.rebuildTimer, a.refreshRetryTimer} {
+		if timer != nil {
+			timer.Stop()
+		}
+	}
+	store := a.store
+	proxy := a.proxy
+	manager := a.manager
+	server := a.mcp
+	pac := a.pac
+	trayRef := a.tray
 	a.mu.Unlock()
+
+	a.stopOnce.Do(func() {
+		if a.stopCh != nil {
+			close(a.stopCh)
+		}
+	})
 
 	a.cancelAuthChallenges("", "应用正在退出")
 
-	if a.manager != nil {
-		_ = a.manager.StopAll()
+	if manager != nil {
+		_ = manager.StopAll()
 	}
-	if a.store != nil && a.store.Settings().RestoreOnExit && a.proxy != nil {
-		_, _ = a.proxy.Restore(a.ownProxyPrefixes())
+	if store != nil && store.Settings().RestoreOnExit && proxy != nil {
+		_, _ = proxy.Restore(a.ownProxyPrefixes())
 	}
-	if a.mcp != nil {
-		a.mcp.Stop()
+	if server != nil {
+		server.Stop()
 	}
-	if a.pac != nil {
-		a.pac.Stop()
+	if pac != nil {
+		pac.Stop()
+	}
+	if trayRef != nil {
+		trayRef.stop()
 	}
 }
 
 // --- helpers ---------------------------------------------------------------
+
+// getCtx returns the Wails context under lock.
+func (a *App) getCtx() context.Context {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.ctx
+}
+
+// setCtx stores the Wails context under lock.
+func (a *App) setCtx(ctx context.Context) {
+	a.mu.Lock()
+	a.ctx = ctx
+	a.mu.Unlock()
+}
+
+// isQuitting reports whether shutdown has started.
+func (a *App) isQuitting() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.quitting
+}
+
+// showWindow shows and unminimises the main window (or invokes the test hook).
+func (a *App) showWindow() {
+	if a.showWindowFn != nil {
+		a.showWindowFn()
+		return
+	}
+	if ctx := a.getCtx(); ctx != nil {
+		wailsruntime.WindowShow(ctx)
+		wailsruntime.WindowUnminimise(ctx)
+	}
+}
 
 // binaryPath returns the location of the VPN kernel binary.
 func (a *App) binaryPath() string {
@@ -246,6 +409,12 @@ func (a *App) binaryPath() string {
 			return candidate
 		}
 	}
+	if candidate := filepath.Join("resources", "bin", name); func() bool {
+		_, statErr := os.Stat(candidate)
+		return statErr == nil
+	}() {
+		return candidate
+	}
 	return filepath.Join(a.dataDir, "..", "resources", "bin", name)
 }
 
@@ -259,10 +428,13 @@ func (a *App) ownProxyPrefixes() []string {
 
 // emit sends an event to the renderer.
 func (a *App) emit(name string, payload any) {
-	if a.ctx == nil {
+	if a.emitFn != nil {
+		a.emitFn(name, payload)
 		return
 	}
-	wailsruntime.EventsEmit(a.ctx, name, payload)
+	if ctx := a.getCtx(); ctx != nil {
+		wailsruntime.EventsEmit(ctx, name, payload)
+	}
 }
 
 // notify shows a toast in the renderer.
@@ -273,25 +445,35 @@ func (a *App) notify(level, message string) {
 // sendState pushes the current state to the renderer (debounced).
 func (a *App) sendState() {
 	a.mu.Lock()
-	if a.stateTimer != nil {
+	if a.stateTimer != nil || a.quitting {
 		a.mu.Unlock()
 		return
 	}
 	a.stateTimer = time.AfterFunc(120*time.Millisecond, func() {
 		a.mu.Lock()
 		a.stateTimer = nil
+		quitting := a.quitting
 		a.mu.Unlock()
+		if quitting {
+			return
+		}
 		state, err := a.stateSnapshot()
 		if err != nil {
 			return
 		}
 		a.emit("hub:state", state)
+		a.updateTray()
 	})
+	a.mu.Unlock()
 }
 
 // scheduleRebuild rebuilds the PAC after a short debounce.
 func (a *App) scheduleRebuild() {
 	a.mu.Lock()
+	if a.quitting {
+		a.mu.Unlock()
+		return
+	}
 	if a.rebuildTimer != nil {
 		a.rebuildTimer.Stop()
 	}
@@ -303,14 +485,17 @@ func (a *App) scheduleRebuild() {
 
 // stateSnapshot builds the complete state handed to the renderer.
 func (a *App) stateSnapshot() (map[string]any, error) {
+	a.ensureCore()
 	if a.store == nil {
-		return map[string]any{"version": config.Version}, nil
+		return map[string]any{
+			"version":   config.Version,
+			"instances": []any{},
+		}, nil
 	}
-	settings := a.store.Settings()
 
 	proxy := map[string]any{
 		"autoConfigUrl": "",
-		"ours":         false,
+		"ours":          false,
 		"backupExists":  false,
 	}
 	if a.proxy != nil {
@@ -334,6 +519,7 @@ func (a *App) stateSnapshot() (map[string]any, error) {
 	rulesValid := a.lastRulesValid
 	overlaps := a.lastOverlaps
 	lastPAC := a.lastPAC
+	binaryVersion := a.binaryVersionCache
 	a.mu.Unlock()
 
 	ruleCount := routing.RuleCount{Fallback: "DIRECT"}
@@ -353,33 +539,16 @@ func (a *App) stateSnapshot() (map[string]any, error) {
 		runtimeState = a.manager.AllStates()
 	}
 
-	mcpInfo := map[string]any{
-		"enabled":     false,
-		"running":     false,
-		"port":        0,
-		"url":         "",
-		"requests":    0,
-		"lastError":   "",
-		"allowWrites": false,
-		"tokenTail":   "",
-	}
-	if a.mcp != nil {
-		for key, value := range a.mcp.Info() {
-			mcpInfo[key] = value
-		}
-		mcpInfo["enabled"] = settings.MCPEnabled
-	}
-
 	extra := map[string]any{
-		"runtime":      runtimeState,
-		"proxy":        proxy,
-		"pac":          pac,
-		"adapters":     vpnLikeAdapters(),
-		"binaryVersion": a.binaryVersion(),
-		"dataDir":      a.dataDir,
-		"appVersion":   appVersion,
-		"statusText":   statusText,
-		"mcp":          mcpInfo,
+		"runtime":       runtimeState,
+		"proxy":         proxy,
+		"pac":           pac,
+		"adapters":      vpnLikeAdapters(),
+		"binaryVersion": binaryVersion,
+		"dataDir":       a.dataDir,
+		"appVersion":    appVersion,
+		"statusText":    statusText,
+		"mcp":           a.mcpInfo(),
 	}
 	return a.store.PublicState(extra), nil
 }
@@ -400,38 +569,74 @@ func (a *App) pacURL() string {
 	return a.pac.URL()
 }
 
-// binaryVersion returns the version reported by the VPN kernel.
-func (a *App) binaryVersion() string {
+// warmBinaryVersion queries the VPN kernel version off the IPC path and caches it.
+func (a *App) warmBinaryVersion() {
 	if a.manager == nil {
-		return ""
+		return
 	}
-	return a.manager.BinaryVersion()
+	version := a.manager.BinaryVersion()
+	a.mu.Lock()
+	a.binaryVersionCache = version
+	a.mu.Unlock()
+	if version != "" {
+		a.sendState()
+	}
 }
 
-// anyInstanceActive reports whether an instance is starting, authenticating,
-// running or stopping.
-func (a *App) anyInstanceActive() bool {
-	if a.manager == nil {
-		return false
+// runtimeStates returns the manager runtime map (or test override).
+func (a *App) runtimeStates() map[string]any {
+	if a.instanceStatesFn != nil {
+		return a.instanceStatesFn()
 	}
-	for _, rawState := range a.manager.AllStates() {
+	if a.manager != nil {
+		return a.manager.AllStates()
+	}
+	return nil
+}
+
+func (a *App) anyInstanceRunning() bool {
+	return anyRunning(a.runtimeStates())
+}
+
+// anyRunning reports whether any runtime entry has status "running".
+func anyRunning(states map[string]any) bool {
+	for _, rawState := range states {
 		state, ok := rawState.(map[string]any)
 		if !ok {
 			continue
 		}
-		status, _ := state["status"].(string)
-		switch status {
-		case "starting", "auth", "running", "stopping":
+		if status, _ := state["status"].(string); status == "running" {
 			return true
 		}
 	}
 	return false
 }
 
+// mergeExtraRoutes adds the user-entered extraRoutes CIDRs to each instance's
+// resource set so PAC generation includes them alongside gateway resources.
+func mergeExtraRoutes(resources map[string]routing.ResourceSet, instances []config.Instance) map[string]routing.ResourceSet {
+	out := make(map[string]routing.ResourceSet, len(resources)+len(instances))
+	for id, set := range resources {
+		out[id] = set
+	}
+	for _, inst := range instances {
+		set := out[inst.ID]
+		ranges := append([]routing.IPRange{}, set.Ranges...)
+		for _, extra := range inst.ExtraRoutes {
+			if cidr, ok := routing.ParseCIDR(extra); ok {
+				ranges = append(ranges, routing.IPRange{Start: cidr.Start, End: cidr.End})
+			}
+		}
+		set.Ranges = ranges
+		out[inst.ID] = set
+	}
+	return out
+}
+
 // rebuildPAC regenerates the PAC content and optionally updates the system
 // proxy.
 func (a *App) rebuildPAC(updateProxy bool) {
-	if a.pac == nil || a.store == nil {
+	if a.pac == nil || a.store == nil || a.isQuitting() {
 		return
 	}
 	settings := a.store.Settings()
@@ -450,10 +655,11 @@ func (a *App) rebuildPAC(updateProxy bool) {
 		})
 	}
 
-	resources := map[string]routing.ResourceSet{}
+	var resources map[string]routing.ResourceSet
 	if a.manager != nil {
 		resources = a.manager.Resources()
 	}
+	resources = mergeExtraRoutes(resources, instances)
 
 	manualRules := make([]routing.ManualRuleSpec, 0)
 	for _, rule := range a.store.ManualRules() {
@@ -499,6 +705,9 @@ func (a *App) rebuildPAC(updateProxy bool) {
 	if updateProxy && a.proxy != nil {
 		if backup, ok := a.proxy.ReadBackup(); ok && backup != nil {
 			go func() {
+				if a.isQuitting() {
+					return
+				}
 				_, _ = a.proxy.UpdateURL(a.pacURL())
 			}()
 		}
@@ -508,16 +717,19 @@ func (a *App) rebuildPAC(updateProxy bool) {
 
 // instanceRunning reports whether an instance is currently connected.
 func (a *App) instanceRunning(id string) bool {
-	if a.manager == nil {
+	state, ok := a.runtimeStates()[id].(map[string]any)
+	if !ok {
 		return false
 	}
-	state := a.manager.RuntimeOf(id)
 	status, _ := state["status"].(string)
 	return status == "running"
 }
 
 // tryEnableProxy takes over the system proxy when an instance is connected.
 func (a *App) tryEnableProxy() {
+	if a.proxy == nil || a.store == nil || a.isQuitting() {
+		return
+	}
 	a.mu.Lock()
 	manual := a.proxyManual
 	a.mu.Unlock()
@@ -528,7 +740,7 @@ func (a *App) tryEnableProxy() {
 	if !settings.AutoSystemProxy && manual != "on" {
 		return
 	}
-	if !a.anyInstanceActive() {
+	if !a.anyInstanceRunning() || a.isQuitting() {
 		return
 	}
 	backup, ok := a.proxy.ReadBackup()
@@ -551,6 +763,9 @@ func (a *App) tryEnableProxy() {
 
 // restoreProxyIfIdle restores the system proxy when no instance is running.
 func (a *App) restoreProxyIfIdle() {
+	if a.proxy == nil || a.store == nil || a.isQuitting() {
+		return
+	}
 	a.mu.Lock()
 	manual := a.proxyManual
 	a.mu.Unlock()
@@ -562,21 +777,26 @@ func (a *App) restoreProxyIfIdle() {
 	if settings.AutoSystemProxy && (!ok || backup == nil) {
 		return
 	}
-	if !a.anyInstanceActive() && settings.AutoSystemProxy {
+	if !a.anyInstanceRunning() && settings.AutoSystemProxy {
 		_, _ = a.proxy.Restore(a.ownProxyPrefixes())
 	}
 }
 
 // startProxyWatchdog watches the system proxy for external modifications.
 func (a *App) startProxyWatchdog() {
+	if a.proxy == nil {
+		return
+	}
 	go func() {
 		ticker := time.NewTicker(15 * time.Second)
 		defer ticker.Stop()
-		for range ticker.C {
-			a.mu.Lock()
-			quitting := a.quitting
-			a.mu.Unlock()
-			if quitting {
+		for {
+			select {
+			case <-ticker.C:
+			case <-a.stopCh:
+				return
+			}
+			if a.isQuitting() {
 				return
 			}
 			check, err := a.proxy.WatchdogCheck()
@@ -584,8 +804,10 @@ func (a *App) startProxyWatchdog() {
 				continue
 			}
 			protect := a.store.Settings().ProtectProxy
+			a.mu.Lock()
 			decision := sysproxy.WatchDecision(a.proxyWatch, check, sysproxy.WatchOptions{Protect: protect})
 			a.proxyWatch = decision.State
+			a.mu.Unlock()
 			switch decision.Action {
 			case "notify-foreign":
 				current, _ := check["current"].(string)
@@ -612,11 +834,13 @@ func (a *App) startResourceAutoRefresh() {
 	go func() {
 		ticker := time.NewTicker(15 * time.Minute)
 		defer ticker.Stop()
-		for range ticker.C {
-			a.mu.Lock()
-			quitting := a.quitting
-			a.mu.Unlock()
-			if quitting {
+		for {
+			select {
+			case <-ticker.C:
+			case <-a.stopCh:
+				return
+			}
+			if a.isQuitting() {
 				return
 			}
 			a.autoRefreshResources("定时")
@@ -626,11 +850,35 @@ func (a *App) startResourceAutoRefresh() {
 
 // autoRefreshResources refreshes the resources of every running instance.
 func (a *App) autoRefreshResources(reason string) {
-	if a.manager == nil {
+	if a.manager == nil || a.store == nil {
 		return
 	}
+	a.autoRefreshResourcesWith(a.manager, reason)
+}
+
+// autoRefreshResourcesWith performs one refresh pass with a re-entrancy lock,
+// automatic restart on SESSION_INVALID, and up to two delayed retries.
+func (a *App) autoRefreshResourcesWith(m resourceRefresher, reason string) {
+	if m == nil || a.store == nil {
+		return
+	}
+	a.mu.Lock()
+	if a.quitting || a.resourceRefreshing {
+		a.mu.Unlock()
+		return
+	}
+	a.resourceRefreshing = true
+	a.mu.Unlock()
+
+	failed := 0
+	defer func() {
+		a.mu.Lock()
+		a.resourceRefreshing = false
+		a.mu.Unlock()
+	}()
+
 	for _, inst := range a.store.Instances() {
-		state := a.manager.RuntimeOf(inst.ID)
+		state := m.RuntimeOf(inst.ID)
 		status, _ := state["status"].(string)
 		if status != "running" || inst.Protocol != "easyconnect" {
 			continue
@@ -639,9 +887,108 @@ func (a *App) autoRefreshResources(reason string) {
 		if !hasSession {
 			continue
 		}
-		if _, err := a.manager.RefreshResources(inst.ID, true); err != nil {
-			a.manager.LogLine(inst.ID, "资源自动刷新失败："+err.Error())
+		if _, err := m.RefreshResources(inst.ID, true); err != nil {
+			var authErr *prelogin.AuthError
+			if errors.As(err, &authErr) && authErr.Code == "SESSION_INVALID" {
+				m.LogLine(inst.ID, "会话已失效，自动重连")
+				_ = m.Restart(inst.ID)
+				continue
+			}
+			failed++
+			m.LogLine(inst.ID, fmt.Sprintf("资源自动刷新失败（%s）：%s", reason, desktoputil.ShortError(err)))
 		}
+	}
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.quitting {
+		return
+	}
+	if failed == 0 {
+		a.refreshRetryCount = 0
+		if a.refreshRetryTimer != nil {
+			a.refreshRetryTimer.Stop()
+			a.refreshRetryTimer = nil
+		}
+		return
+	}
+	if a.refreshRetryCount < 2 {
+		a.refreshRetryCount++
+		delay := a.refreshRetryDelay
+		if delay <= 0 {
+			delay = 30 * time.Second
+		}
+		if a.refreshRetryTimer != nil {
+			a.refreshRetryTimer.Stop()
+		}
+		a.refreshRetryTimer = time.AfterFunc(delay, func() {
+			a.mu.Lock()
+			a.refreshRetryTimer = nil
+			a.mu.Unlock()
+			a.autoRefreshResourcesWith(m, "重试")
+		})
+	} else {
+		a.refreshRetryCount = 0
+	}
+}
+
+// startNetworkWatch polls network reachability and reacts to offline->online
+// transitions like the Electron net.isOnline() poller did.
+func (a *App) startNetworkWatch() {
+	go func() {
+		ticker := time.NewTicker(networkPollInterval)
+		defer ticker.Stop()
+		lastOnline := a.networkOnline()
+		for {
+			select {
+			case <-ticker.C:
+			case <-a.stopCh:
+				return
+			}
+			if a.isQuitting() {
+				return
+			}
+			online := a.networkOnline()
+			if online && !lastOnline {
+				a.onNetworkRestored("网络已恢复")
+			}
+			lastOnline = online
+		}
+	}()
+}
+
+var networkPollInterval = 20 * time.Second
+
+// networkOnline reports internet reachability.
+func (a *App) networkOnline() bool {
+	if a.networkOnlineFn != nil {
+		return a.networkOnlineFn()
+	}
+	conn, err := net.DialTimeout("tcp", "223.5.5.5:53", 1500*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
+}
+
+// onNetworkRestored retries desired connections and refreshes resources.
+func (a *App) onNetworkRestored(reason string) {
+	if a.manager == nil || a.isQuitting() {
+		return
+	}
+	a.onNetworkRestoredWith(a.manager, reason)
+}
+
+// onNetworkRestoredWith is the testable core of onNetworkRestored.
+func (a *App) onNetworkRestoredWith(m resourceRefresher, reason string) {
+	if a.isQuitting() {
+		return
+	}
+	retried := m.RetryNow(reason)
+	a.autoRefreshResourcesWith(m, reason)
+	if retried {
+		a.sendState()
 	}
 }
 
@@ -706,26 +1053,30 @@ func vpnLikeAdapters() []string {
 
 // requestAuthCode asks the user for a dynamic password.
 func (a *App) requestAuthCode(inst config.Instance, challenge prelogin.Challenge) (string, error) {
-	label := "动态口令"
-	if challenge.Kind == "radius" {
-		label = "令牌"
+	if a.manager != nil {
+		label := "动态口令"
+		if challenge.Kind == "radius" {
+			label = "令牌"
+		}
+		if challenge.Error != "" {
+			a.manager.LogLine(inst.ID, fmt.Sprintf("%s未通过，等待重新输入（第 %d/%d 次）", label, challenge.Attempt, challenge.MaxAttempts))
+		} else {
+			a.manager.LogLine(inst.ID, "网关要求"+label+"，等待输入")
+		}
 	}
-	if challenge.Error != "" {
-		a.manager.LogLine(inst.ID, fmt.Sprintf("%s未通过，等待重新输入（第 %d/%d 次）", label, challenge.Attempt, challenge.MaxAttempts))
-	} else {
-		a.manager.LogLine(inst.ID, "网关要求"+label+"，等待输入")
-	}
+
+	a.showWindow()
 
 	id := newID()
 	payload := map[string]any{
-		"id":          id,
-		"instanceId":  inst.ID,
+		"id":           id,
+		"instanceId":   inst.ID,
 		"instanceName": firstNonEmpty(inst.Name, inst.Server, "VPN"),
-		"kind":        firstNonEmpty(challenge.Kind, "otp"),
-		"message":     firstNonEmpty(challenge.Message, "请输入动态口令。"),
-		"error":       challenge.Error,
-		"attempt":     challenge.Attempt,
-		"maxAttempts": challenge.MaxAttempts,
+		"kind":         firstNonEmpty(challenge.Kind, "otp"),
+		"message":      firstNonEmpty(challenge.Message, "请输入动态口令。"),
+		"error":        challenge.Error,
+		"attempt":      challenge.Attempt,
+		"maxAttempts":  challenge.MaxAttempts,
 	}
 	if payload["attempt"] == 0 {
 		payload["attempt"] = 1
@@ -738,9 +1089,11 @@ func (a *App) requestAuthCode(inst config.Instance, challenge prelogin.Challenge
 	failure := make(chan error, 1)
 
 	a.mu.Lock()
+	a.authSeq++
 	a.pendingAuth[id] = &authChallenge{
 		instanceID: inst.ID,
 		payload:    payload,
+		seq:        a.authSeq,
 		resolve: func(code string) {
 			result <- code
 		},
@@ -750,7 +1103,11 @@ func (a *App) requestAuthCode(inst config.Instance, challenge prelogin.Challenge
 	}
 	a.mu.Unlock()
 
-	timer := time.NewTimer(5 * time.Minute)
+	timeout := a.authTimeout
+	if timeout <= 0 {
+		timeout = 5 * time.Minute
+	}
+	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 
 	a.deliverAuthChallenges()
@@ -763,22 +1120,29 @@ func (a *App) requestAuthCode(inst config.Instance, challenge prelogin.Challenge
 	case <-timer.C:
 		a.removeAuthChallenge(id)
 		a.dismissAuthChallenge(id)
-		return "", fmt.Errorf("动态口令输入超时，请重新连接")
+		return "", prelogin.NewAuthError("AUTH_TIMEOUT", "动态口令输入超时，请重新连接", "")
 	}
 }
 
-// deliverAuthChallenges sends the pending challenges to the renderer.
+// deliverAuthChallenges sends pending undelivered challenges to the renderer
+// in submission order.
 func (a *App) deliverAuthChallenges() {
 	a.mu.Lock()
 	ready := a.rendererReady
 	pending := make([]*authChallenge, 0, len(a.pendingAuth))
-	for _, item := range a.pendingAuth {
-		pending = append(pending, item)
+	if ready {
+		for _, item := range a.pendingAuth {
+			if !item.delivered {
+				item.delivered = true
+				pending = append(pending, item)
+			}
+		}
 	}
 	a.mu.Unlock()
 	if !ready {
 		return
 	}
+	sort.Slice(pending, func(i, j int) bool { return pending[i].seq < pending[j].seq })
 	for _, item := range pending {
 		a.emit("hub:auth-challenge", item.payload)
 	}
@@ -796,22 +1160,48 @@ func (a *App) removeAuthChallenge(id string) {
 	a.mu.Unlock()
 }
 
-// cancelAuthChallenges rejects the pending challenges of an instance.
+// cancelAuthChallenges rejects the pending challenges of an instance (or all
+// instances when instanceID is empty) with code AUTH_CANCELLED.
 func (a *App) cancelAuthChallenges(instanceID, message string) {
+	if message == "" {
+		message = "已取消动态口令输入"
+	}
 	a.mu.Lock()
 	items := make([]*authChallenge, 0, len(a.pendingAuth))
-	for _, item := range a.pendingAuth {
+	for id, item := range a.pendingAuth {
 		if instanceID != "" && item.instanceID != instanceID {
 			continue
 		}
 		items = append(items, item)
+		delete(a.pendingAuth, id)
 	}
-	a.pendingAuth = map[string]*authChallenge{}
 	a.mu.Unlock()
 
+	sort.Slice(items, func(i, j int) bool { return items[i].seq < items[j].seq })
 	for _, item := range items {
-		item.reject(fmt.Errorf("%s", message))
+		item.reject(prelogin.NewAuthError("AUTH_CANCELLED", message, ""))
 		a.dismissAuthChallenge(item.payload["id"].(string))
+	}
+}
+
+// cancelInactiveAuthChallenges closes prompts whose instance has already
+// stopped (e.g. Stop cancelled the manager context without going through the
+// StopInstance binding).
+func (a *App) cancelInactiveAuthChallenges() {
+	a.mu.Lock()
+	ids := make([]string, 0)
+	seen := map[string]bool{}
+	for _, item := range a.pendingAuth {
+		if item.instanceID != "" && !seen[item.instanceID] {
+			seen[item.instanceID] = true
+			ids = append(ids, item.instanceID)
+		}
+	}
+	a.mu.Unlock()
+	for _, id := range ids {
+		if a.instanceStatus(id) == "stopped" {
+			a.cancelAuthChallenges(id, "")
+		}
 	}
 }
 

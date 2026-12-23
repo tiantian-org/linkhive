@@ -21,7 +21,8 @@ func NewTransport(timeout time.Duration, proxyURL string) http.RoundTripper {
 	if timeout <= 0 {
 		timeout = 40 * time.Second
 	}
-	proxy := http.ProxyFromEnvironment
+	// Default to explicit no-proxy so shell environment proxy vars are ignored.
+	var proxy func(*http.Request) (*url.URL, error)
 	if proxyURL != "" {
 		if parsed, err := url.Parse(proxyURL); err == nil {
 			static := http.ProxyURL(parsed)
@@ -47,9 +48,21 @@ func NewTransport(timeout time.Duration, proxyURL string) http.RoundTripper {
 			cfg := &utls.Config{
 				InsecureSkipVerify: true,
 				ServerName:         serverName,
-				NextProtos:         []string{"h2", "http/1.1"},
+				NextProtos:         []string{"http/1.1"},
 			}
 			conn := utls.UClient(raw, cfg, utls.HelloChrome_Auto)
+			// Restrict ALPN to http/1.1 because custom DialTLSContext bypasses net/http's
+			// HTTP/2 setup. The Chrome preset spec overwrites cfg.NextProtos, so replace
+			// the ALPN extension after applying the preset before handshake.
+			if err := conn.BuildHandshakeState(); err != nil {
+				_ = conn.Close()
+				return nil, err
+			}
+			for i, ext := range conn.Extensions {
+				if _, ok := ext.(*utls.ALPNExtension); ok {
+					conn.Extensions[i] = &utls.ALPNExtension{AlpnProtocols: []string{"http/1.1"}}
+				}
+			}
 			if err := conn.HandshakeContext(ctx); err != nil {
 				_ = conn.Close()
 				return nil, err

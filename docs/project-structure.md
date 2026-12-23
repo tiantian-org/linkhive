@@ -62,7 +62,7 @@ go build -trimpath -ldflags "-s -w -X main.linkhiveVersion=<tag>" .
 ```text
 desktop/
 ├── go.mod / go.sum            # 独立子模块 github.com/tiantian-org/linkhive/desktop
-├── wails.json                 # Wails 工程配置（前端构建 = node scripts/prepare-frontend.mjs）
+├── wails.json                 # Wails 工程配置（frontend:build = node ../scripts/prepare-frontend.mjs，在 frontend/ 下执行）
 ├── main.go                    # embed 前端资源、窗口参数、单实例锁
 ├── app.go                     # App 门面：37 个导出方法，委托给 internal/* 各服务
 ├── internal/                  # Go 主进程业务
@@ -80,10 +80,11 @@ desktop/
 ├── scripts/
 │   ├── hub-bridge.js           # window.hub ↔ Wails 绑定桥接
 │   ├── prepare-frontend.mjs    # 拷贝前端到 frontend/dist 并注入桥接脚本
-│   └── build-windows.mjs       # 一键出 Setup + portable 安装包
+│   ├── version.mjs             # 版本归一化、产物路径与 PowerShell 打包辅助函数
+│   └── build-windows.mjs       # 一键出 Setup + portable zip（均内置内核）
 ├── frontend/dist/             # 前端构建产物（gitignore，保留 .gitkeep）
-├── build/                     # 图标与 NSIS 脚本
-└── resources/bin/             # 内核二进制（构建产物，gitignore）
+├── build/                     # 图标与 NSIS 脚本（user-scope 免管理员安装，安装包内置 resources/bin/linkhive.exe）
+└── resources/bin/             # 内核二进制（构建产物，gitignore；安装包与绿色版 zip 均打包此文件）
 ```
 
 **内核完全不动**：桌面壳始终以子进程方式拉起 `linkhive`，两者只通过生成的 TOML
@@ -99,9 +100,9 @@ desktop/
 | 桌面壳单测 | `cd desktop && go test ./...` |
 | 桌面壳竞态检查 | `cd desktop && go test -race ./...` |
 | 桥接层单测 | `cd desktop && node --test scripts/hub-bridge.test.mjs` |
-| 准备前端产物 | `cd desktop && node scripts/prepare-frontend.mjs` |
-| 本地调试桌面壳 | `cd desktop && wails dev` |
-| 打 Windows 安装包 | `cd desktop && node scripts/build-windows.mjs` |
+| 准备前端产物 | `cd desktop && node scripts/prepare-frontend.mjs`（`wails.json` 的 `frontend:build` 为 `node ../scripts/prepare-frontend.mjs`，由 Wails 在 `frontend/` 目录执行） |
+| 本地调试桌面壳 | 先在仓库根目录编译内核到 `desktop/resources/bin/linkhive.exe`，再 `cd desktop && wails dev`（内核查找回退到 `<cwd>/resources/bin` 与 `desktop/resources/bin`） |
+| 打 Windows 安装包与绿色版 | `cd desktop && node scripts/build-windows.mjs`（自动编译内核到 `desktop/resources/bin/linkhive.exe`，产出 user-scope NSIS 安装包和内置内核的 `VPNHub-*-portable.zip`） |
 
 > 桌面壳联调前请先退出正在运行的旧版本，并按需要设置 `VPN_HUB_DATA_DIR` 指向一份
 > 配置副本，避免抢占 `18091`（PAC）、`1080/8888`（实例代理）和 `18666`（MCP）端口。

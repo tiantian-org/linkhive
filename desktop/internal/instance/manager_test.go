@@ -120,10 +120,10 @@ type instanceFixture struct {
 func writeStore(t *testing.T, dir string, instances []map[string]any) *config.Store {
 	t.Helper()
 	payload := map[string]any{
-		"version":      config.Version,
-		"settings":     map[string]any{},
-		"instances":    instances,
-		"manualRules":  []any{},
+		"version":     config.Version,
+		"settings":    map[string]any{},
+		"instances":   instances,
+		"manualRules": []any{},
 	}
 	data, err := json.MarshalIndent(payload, "", "  ")
 	if err != nil {
@@ -412,16 +412,16 @@ func TestBuildConfigTomlATrust(t *testing.T) {
 
 func TestBuildConfigTomlOptionalSections(t *testing.T) {
 	inst := config.Instance{
-		ID:            "abcd",
-		Protocol:      "atrust",
-		Server:        "atrust.example.com",
-		ServerPort:    8443,
-		LoginDomain:   "Custom",
-		AuthType:      "cert",
+		ID:             "abcd",
+		Protocol:       "atrust",
+		Server:         "atrust.example.com",
+		ServerPort:     8443,
+		LoginDomain:    "Custom",
+		AuthType:       "cert",
 		ClientDataFile: filepath.Join("C:", "data", "client.json"),
-		SocksPort:     1080,
-		HTTPPort:      8888,
-		BindInterface: "eth0",
+		SocksPort:      1080,
+		HTTPPort:       8888,
+		BindInterface:  "eth0",
 		Forwards: []config.Forward{
 			{Type: "tcp", LocalPort: 9000, Remote: "10.0.0.1:80"},
 			{Type: "udp", LocalPort: 9001, Remote: "10.0.0.2:53"},

@@ -138,7 +138,6 @@ func (a *App) mcpInfo() map[string]any {
 		}
 	}
 	info["enabled"] = settings.MCPEnabled
-	info["port"] = settings.MCPPort
 	return info
 }
 
@@ -151,6 +150,15 @@ func (a *App) ensureMcpToken() string {
 	token := randomToken()
 	a.store.UpdateSettings(map[string]any{"mcpToken": token})
 	return token
+}
+
+// runApplyMCP runs applyMCP or the test hook once per settings change.
+func (a *App) runApplyMCP() {
+	if a.applyMCPHook != nil {
+		a.applyMCPHook()
+		return
+	}
+	a.applyMCP()
 }
 
 // applyMCP restarts the local MCP server according to the settings.

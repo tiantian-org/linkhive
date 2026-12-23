@@ -240,13 +240,13 @@ func TestGeneratedPACRoutesCorrectly(t *testing.T) {
 	})
 	pac := GeneratePAC(rules)
 	cases := map[string]string{
-		"10.40.10.20":     "PROXY 127.0.0.1:8890",
-		"10.99.0.1":       "PROXY 127.0.0.1:8891",
-		"10.160.26.5":     "DIRECT",
-		"8.8.8.8":         "DIRECT",
-		"app.example.com": "PROXY 127.0.0.1:8890",
+		"10.40.10.20":         "PROXY 127.0.0.1:8890",
+		"10.99.0.1":           "PROXY 127.0.0.1:8891",
+		"10.160.26.5":         "DIRECT",
+		"8.8.8.8":             "DIRECT",
+		"app.example.com":     "PROXY 127.0.0.1:8890",
 		"sub.app.example.com": "PROXY 127.0.0.1:8890",
-		"example.org":     "DIRECT",
+		"example.org":         "DIRECT",
 	}
 	for host, want := range cases {
 		if got := evalPAC(t, pac, host); got != want {
@@ -409,14 +409,14 @@ func TestWithoutUpstreamTheFallbackStaysDirect(t *testing.T) {
 // --- helpers ---------------------------------------------------------------
 
 var (
-	rePACLocalDirect = regexp.MustCompile(`(?s)var LD = \[(.*?)\];`)
+	rePACLocalDirect  = regexp.MustCompile(`(?s)var LD = \[(.*?)\];`)
 	rePACManualDomain = regexp.MustCompile(`(?s)var MD = \[(.*?)\];`)
-	rePACManualIP    = regexp.MustCompile(`(?s)var MI = \[(.*?)\];`)
-	rePACRange       = regexp.MustCompile(`(?s)var R = \[(.*?)\];`)
-	rePACDomain      = regexp.MustCompile(`(?s)var D = \[(.*?)\];`)
-	rePACFallback    = regexp.MustCompile(`var FB = "([^"]*)";`)
-	reEntryPair      = regexp.MustCompile(`\[\s*"?([^",]+)"?\s*,\s*"?([^",]+)"?\s*\]`)
-	reEntryTriple    = regexp.MustCompile(`\[\s*(\d+)\s*,\s*(\d+)\s*,\s*"([^"]*)"\s*\]`)
+	rePACManualIP     = regexp.MustCompile(`(?s)var MI = \[(.*?)\];`)
+	rePACRange        = regexp.MustCompile(`(?s)var R = \[(.*?)\];`)
+	rePACDomain       = regexp.MustCompile(`(?s)var D = \[(.*?)\];`)
+	rePACFallback     = regexp.MustCompile(`var FB = "([^"]*)";`)
+	reEntryPair       = regexp.MustCompile(`\[\s*"?([^",]+)"?\s*,\s*"?([^",]+)"?\s*\]`)
+	reEntryTriple     = regexp.MustCompile(`\[\s*(\d+)\s*,\s*(\d+)\s*,\s*"([^"]*)"\s*\]`)
 )
 
 // evalPAC evaluates the generated PAC script for a host. It re-implements the

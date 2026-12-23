@@ -299,12 +299,12 @@ func TestDeleteInstanceAlsoRemovesItsRules(t *testing.T) {
 
 func TestNormalizeInstanceAppliesDefaults(t *testing.T) {
 	inst := NormalizeInstance(map[string]any{
-		"name":        "  名字  ",
-		"protocol":    "unknown",
-		"server":      "  1.2.3.4  ",
-		"serverPort":  "8443",
-		"priority":    300,
-		"notes":       strings.Repeat("x", 600),
+		"name":       "  名字  ",
+		"protocol":   "unknown",
+		"server":     "  1.2.3.4  ",
+		"serverPort": "8443",
+		"priority":   300,
+		"notes":      strings.Repeat("x", 600),
 	})
 	if inst.Name != "名字" {
 		t.Fatalf("name = %q", inst.Name)

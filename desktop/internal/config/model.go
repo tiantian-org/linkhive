@@ -10,23 +10,23 @@ const Version = 2
 
 // Settings holds the global preferences of the desktop shell.
 type Settings struct {
-	PacPort          int      `json:"pacPort"`
-	UpstreamProxy    string   `json:"upstreamProxy"`
-	AutoSystemProxy  bool     `json:"autoSystemProxy"`
-	ProtectProxy     bool     `json:"protectProxy"`
-	RestoreOnExit    bool     `json:"restoreOnExit"`
-	LaunchAtLogin    bool     `json:"launchAtLogin"`
-	AutoConnect      bool     `json:"autoConnect"`
-	StartMinimized   bool     `json:"startMinimized"`
-	CloseToTray      bool     `json:"closeToTray"`
-	DebugLogs        bool     `json:"debugLogs"`
-	BindInterface    string   `json:"bindInterface"`
-	ExtraDirect      []string `json:"extraDirect"`
-	MCPEnabled       bool     `json:"mcpEnabled"`
-	MCPPort          int      `json:"mcpPort"`
-	MCPAllowWrites   bool     `json:"mcpAllowWrites"`
-	MCPToken         string   `json:"mcpToken"`
-	DeviceProfile    *Device  `json:"deviceProfile,omitempty"`
+	PacPort         int      `json:"pacPort"`
+	UpstreamProxy   string   `json:"upstreamProxy"`
+	AutoSystemProxy bool     `json:"autoSystemProxy"`
+	ProtectProxy    bool     `json:"protectProxy"`
+	RestoreOnExit   bool     `json:"restoreOnExit"`
+	LaunchAtLogin   bool     `json:"launchAtLogin"`
+	AutoConnect     bool     `json:"autoConnect"`
+	StartMinimized  bool     `json:"startMinimized"`
+	CloseToTray     bool     `json:"closeToTray"`
+	DebugLogs       bool     `json:"debugLogs"`
+	BindInterface   string   `json:"bindInterface"`
+	ExtraDirect     []string `json:"extraDirect"`
+	MCPEnabled      bool     `json:"mcpEnabled"`
+	MCPPort         int      `json:"mcpPort"`
+	MCPAllowWrites  bool     `json:"mcpAllowWrites"`
+	MCPToken        string   `json:"mcpToken"`
+	DeviceProfile   *Device  `json:"deviceProfile,omitempty"`
 }
 
 // Device describes the stored device fingerprint.
@@ -70,12 +70,12 @@ type Instance struct {
 
 // ManualRule is a user defined routing override.
 type ManualRule struct {
-	ID       string `json:"id"`
-	Kind     string `json:"kind"`
-	Value    string `json:"value"`
-	TargetID string `json:"targetId"`
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	Value     string `json:"value"`
+	TargetID  string `json:"targetId"`
 	ProxyType string `json:"proxyType"`
-	Note     string `json:"note"`
+	Note      string `json:"note"`
 }
 
 // State is the complete content of config.json.
@@ -115,13 +115,13 @@ type PublicInstance struct {
 
 // Profile is the portable configuration bundle written by ExportProfile.
 type Profile struct {
-	Kind        string       `json:"kind"`
-	Version     int          `json:"version"`
-	ExportedAt  string       `json:"exportedAt"`
+	Kind        string            `json:"kind"`
+	Version     int               `json:"version"`
+	ExportedAt  string            `json:"exportedAt"`
 	Instances   []ProfileInstance `json:"instances"`
 	ManualRules []ProfileRule     `json:"manualRules"`
 	Settings    ProfileSettings   `json:"settings"`
-	Note        string       `json:"note"`
+	Note        string            `json:"note"`
 }
 
 // ProfileInstance is an instance inside an exported profile. It never carries

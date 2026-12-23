@@ -14,7 +14,7 @@
 
 VPN Hub is a Windows desktop app that aggregates multiple EasyConnect / aTrust gateways into one application: each gateway gets its own local proxy process (listening on `127.0.0.1` only), and a PAC file is generated from the intranet resources returned after login so browsers and the system split traffic automatically. No more installing several clients or switching proxies by hand.
 
-- **Download**: grab `VPNHub-Setup-x.y.z.exe` (installer) or `VPNHub-x.y.z-portable.exe` (portable) from Releases
+- **Download**: grab `VPNHub-Setup-x.y.z.exe` (installer) or `VPNHub-x.y.z-portable.zip` (portable archive — extract and run `VPNHub.exe`) from Releases; both bundle the `resources/bin/linkhive.exe` kernel
 - **Documentation**: [desktop/README.md](desktop/README.md) (quick start, HID device fingerprint, port forwarding, diagnostics bundle, etc.)
 - **Requirements**: Windows 10 1803+ / Windows 11, x64
 

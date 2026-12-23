@@ -21,7 +21,7 @@
 ## 安装
 
 - **安装版**：运行 `VPNHub-Setup-x.y.z.exe`，按向导安装（当前用户目录，无需管理员）。
-- **绿色版**：解压 `VPNHub-x.y.z-portable.zip` 后直接运行 `VPNHub.exe`。
+- **绿色版**：解压 `VPNHub-x.y.z-portable.zip` 后直接运行 `VPNHub.exe`（压缩包内已包含 `resources/bin/linkhive.exe` 内核，请整目录解压使用）。
 - 系统要求：Windows 10 1803+ / Windows 11，x64（需要 WebView2 运行时，安装包会自动引导安装）。
 
 ## 快速上手
@@ -39,7 +39,7 @@
 
 ## 给其他同事使用
 
-1. 把安装包（或绿色版 exe）发给对方。
+1. 把安装包（或绿色版 zip 压缩包，需让对方先解压）发给对方。
 2. 对方打开后从常用网关里选一个，填自己的账号密码即可；如果网关要求设备特征码，应用会自动读取官方客户端；没装客户端则按官方算法本机计算（建议先用**自己的电脑**上的官方客户端登录一次，保证与网关已登记的值一致）。
 3. 也可以由你「导出配置包」发给对方导入（只含网关地址、账号、端口、优先级等，不含密码和特征码）。
 
@@ -125,15 +125,16 @@ go test ./...                   # 桌面壳单测
 node --test scripts/hub-bridge.test.mjs   # window.hub 契约测试
 
 # 2. 本地调试（需先安装 Wails CLI: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.4）
-go build -trimpath -ldflags "-s -w" -o resources/bin/linkhive.exe .   # 在仓库根目录执行
+# 以下在仓库根目录执行：编译内核到 desktop/resources/bin/linkhive.exe（. 为仓库根 Go 包，勿在 desktop/ 子模块内构建 ..）
+go build -trimpath -ldflags "-s -w" -o desktop/resources/bin/linkhive.exe .
 cd desktop && wails dev
 
-# 3. 一键构建 Windows 安装包 + 绿色版（输出到 desktop/dist）
+# 3. 一键构建 Windows 安装包 + 绿色版（输出到 desktop/dist；支持 --version v0.3.1 或 VERSION 环境变量）
 cd desktop && node scripts/build-windows.mjs
 ```
 
 - 界面：Wails v2 + 原生 HTML/CSS/JS，无远程内容；`scripts/hub-bridge.js` 把 `window.hub` 桥接到 `window.go.main.App`。
-- 代理核心：内置本项目 [LinkHive](../README.md)（AGPL-3.0）可执行文件 `linkhive.exe`，以 `-config` 独立进程启动。
+- 代理核心：内置本项目 [LinkHive](../README.md)（AGPL-3.0）可执行文件 `linkhive.exe`，以 `-config` 独立进程启动。安装版与绿色版均从 `VPNHub.exe` 旁的 `resources/bin/linkhive.exe` 加载内核；`wails dev` 下内核查找回退覆盖 `<cwd>/resources/bin` 与 `desktop/resources/bin`（因此请先在仓库根目录执行上面的内核编译命令）。
 - 兼容网关 TLS 指纹：登录阶段使用 uTLS（Chrome ClientHello + X25519MLKEM768），不再依赖系统 `curl.exe`。
 
 ## 免责声明

@@ -8,8 +8,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 )
+
+// targetLocks serializes renames onto the same destination inside this process;
+// concurrent MoveFileEx calls on Windows otherwise fail with ERROR_ACCESS_DENIED.
+var targetLocks sync.Map
 
 // EnsureDir creates dir (and parents) when it does not exist yet.
 func EnsureDir(dir string) error {
@@ -38,15 +43,25 @@ func WriteTextAtomic(file string, text string) error {
 	if err := EnsureDir(dir); err != nil {
 		return err
 	}
-	tmp := fmt.Sprintf("%s.tmp-%d", file, os.Getpid())
-	if err := os.WriteFile(tmp, []byte(text), 0o600); err != nil {
+	tmpFile, err := os.CreateTemp(dir, "."+filepath.Base(file)+".tmp-*")
+	if err != nil {
 		return err
 	}
-	if err := renameWithRetry(tmp, file); err != nil {
-		_ = os.Remove(tmp)
+	tmp := tmpFile.Name()
+	defer os.Remove(tmp)
+	if _, err := tmpFile.WriteString(text); err != nil {
+		_ = tmpFile.Close()
 		return err
 	}
-	return nil
+	if err := tmpFile.Close(); err != nil {
+		return err
+	}
+	key := filepath.Clean(file)
+	value, _ := targetLocks.LoadOrStore(key, &sync.Mutex{})
+	mu := value.(*sync.Mutex)
+	mu.Lock()
+	defer mu.Unlock()
+	return renameWithRetry(tmp, file)
 }
 
 // WriteJSONAtomic marshals v as indented JSON and writes it atomically.
@@ -61,7 +76,7 @@ func WriteJSONAtomic(file string, v any) error {
 // renameWithRetry replaces dst with src, retrying a few times when Windows
 // refuses the operation because the destination is momentarily locked.
 func renameWithRetry(src, dst string) error {
-	const attempts = 3
+	const attempts = 5
 	var err error
 	for i := 0; i < attempts; i++ {
 		if err = os.Rename(src, dst); err == nil {

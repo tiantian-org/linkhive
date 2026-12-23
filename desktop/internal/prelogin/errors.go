@@ -24,19 +24,19 @@ func (e *AuthError) Error() string {
 
 // Auth result codes used by EasyConnect gateways.
 const (
-	AuthSuccess          = 1
-	AuthNextAction       = 2
-	AuthRedirectStart    = 400
-	AuthRedirectEnd      = 500
-	AuthRelogin          = 20021
-	AuthRadiusChallenge  = 20029
-	AuthChallengeFailed  = 20030
-	AuthTokenFailed      = 20032
-	AuthHIDErr           = 20046
-	AuthChallengeTimeout = 20047
-	AuthSMSTimeout       = 20044
-	AuthWrongPhone       = 20054
-	AuthNotMatchPhone    = 20055
+	AuthSuccess           = 1
+	AuthNextAction        = 2
+	AuthRedirectStart     = 400
+	AuthRedirectEnd       = 500
+	AuthRelogin           = 20021
+	AuthRadiusChallenge   = 20029
+	AuthChallengeFailed   = 20030
+	AuthTokenFailed       = 20032
+	AuthHIDErr            = 20046
+	AuthChallengeTimeout  = 20047
+	AuthSMSTimeout        = 20044
+	AuthWrongPhone        = 20054
+	AuthNotMatchPhone     = 20055
 	AuthVerifycodeTimeout = 20268
 )
 

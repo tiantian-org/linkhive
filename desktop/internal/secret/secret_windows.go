@@ -14,7 +14,7 @@ import (
 )
 
 var (
-	crypt32                 = windows.NewLazySystemDLL("crypt32.dll")
+	crypt32                = windows.NewLazySystemDLL("crypt32.dll")
 	procCryptProtectData   = crypt32.NewProc("CryptProtectData")
 	procCryptUnprotectData = crypt32.NewProc("CryptUnprotectData")
 )
@@ -47,20 +47,20 @@ func cryptData(input []byte, encrypt bool) ([]byte, error) {
 	if encrypt {
 		ok, _, _ = procCryptProtectData.Call(
 			uintptr(unsafe.Pointer(&in)),
-			0, // szDataDescr
-			0, // pOptionalEntropy
-			0, // pvReserved
-			0, // pPromptStruct
+			0,   // szDataDescr
+			0,   // pOptionalEntropy
+			0,   // pvReserved
+			0,   // pPromptStruct
 			0x1, // CRYPTPROTECT_UI_FORBIDDEN
 			uintptr(unsafe.Pointer(&out)),
 		)
 	} else {
 		ok, _, _ = procCryptUnprotectData.Call(
 			uintptr(unsafe.Pointer(&in)),
-			0, // ppszDataDescr
-			0, // pOptionalEntropy
-			0, // pvReserved
-			0, // pPromptStruct
+			0,   // ppszDataDescr
+			0,   // pOptionalEntropy
+			0,   // pvReserved
+			0,   // pPromptStruct
 			0x1, // CRYPTPROTECT_UI_FORBIDDEN
 			uintptr(unsafe.Pointer(&out)),
 		)

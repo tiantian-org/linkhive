@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,30 +9,43 @@ import (
 	"sync"
 
 	"github.com/getlantern/systray"
+
+	"github.com/tiantian-org/linkhive/desktop/internal/config"
 )
 
-// trayIconPaths lists the places the application icon can be found.
+//go:embed build/windows/icon.ico
+var trayIconICO []byte
+
+// trayIconPaths lists fallback icon locations on disk.
 var trayIconPaths = []string{
 	filepath.Join("build", "windows", "icon.ico"),
 	filepath.Join("build", "icon.ico"),
-	filepath.Join("build", "icon.png"),
+}
+
+// trayMenuItem is the subset of systray.MenuItem used by the menu sync logic.
+type trayMenuItem interface {
+	SetTitle(string)
+	SetTooltip(string)
+	Check()
+	Uncheck()
+	Show()
+	Hide()
+	Disable()
 }
 
 // tray holds the state of the system tray icon.
 type tray struct {
 	app *App
 
-	mu        sync.Mutex
-	started   bool
-	statusItem *systray.MenuItem
-	items     map[string]*systray.MenuItem
+	mu         sync.Mutex
+	started    bool
+	statusItem trayMenuItem
+	items      map[string]trayMenuItem
+	newItem    func(title, tooltip string, onClick func()) trayMenuItem
+	setTooltip func(string)
 }
 
-// startTray installs the system tray icon.
-//
-// The tray owns a dedicated message loop, so it runs on its own locked OS
-// thread. That keeps it independent from the WebView2 message loop that Wails
-// runs on the main thread.
+// startTray installs the system tray icon on a dedicated OS thread.
 func (a *App) startTray() {
 	icon := loadTrayIcon()
 	go func() {
@@ -47,82 +61,169 @@ func (a *App) trayReady(icon []byte) {
 	if len(icon) > 0 {
 		systray.SetIcon(icon)
 	}
-	systray.SetTooltip("VPN Hub")
 
-	tray := &tray{app: a, items: map[string]*systray.MenuItem{}}
-	tray.statusItem = systray.AddMenuItem("VPN Hub · 未连接", "当前状态")
-	tray.statusItem.Disable()
-	systray.AddSeparator()
-
-	for _, inst := range a.store.Instances() {
-		name := firstNonEmpty(inst.Name, "未命名")
-		item := systray.AddMenuItem(name, "连接 / 断开 "+name)
-		instanceID := inst.ID
+	tr := &tray{
+		app:   a,
+		items: map[string]trayMenuItem{},
+		setTooltip: func(tip string) {
+			systray.SetTooltip(tip)
+		},
+	}
+	tr.newItem = func(title, tooltip string, onClick func()) trayMenuItem {
+		item := systray.AddMenuItem(title, tooltip)
 		go func() {
 			for range item.ClickedCh {
-				a.toggleInstance(instanceID)
+				onClick()
 			}
 		}()
-		tray.items[instanceID] = item
+		return item
 	}
 
+	statusItem := systray.AddMenuItem("VPN Hub · 未连接", "当前状态")
+	statusItem.Disable()
+	tr.statusItem = statusItem
 	systray.AddSeparator()
-	startAll := systray.AddMenuItem("全部启动", "连接所有网关")
-	go func() {
-		for range startAll.ClickedCh {
-			_, _ = a.manager.StartAll(false)
-			go a.tryEnableProxy()
-			a.scheduleRebuild()
-			a.updateTray()
-		}
-	}()
-	stopAll := systray.AddMenuItem("全部停止", "断开所有网关")
-	go func() {
-		for range stopAll.ClickedCh {
-			_ = a.manager.StopAll()
-			a.scheduleRebuild()
-			go a.restoreProxyIfIdle()
-			a.updateTray()
-		}
-	}()
+
+	tr.syncInstances(a.store.Instances(), a.instanceStatus)
 
 	systray.AddSeparator()
-	show := systray.AddMenuItem("打开主界面", "显示 VPN Hub 窗口")
-	go func() {
-		for range show.ClickedCh {
-			a.ShowWindow()
-		}
-	}()
-	restore := systray.AddMenuItem("恢复系统代理", "恢复原来的系统代理设置")
-	go func() {
-		for range restore.ClickedCh {
-			if _, err := a.proxy.Restore(a.ownProxyPrefixes()); err == nil {
-				a.notify("info", "已恢复系统代理设置")
-				a.sendState()
-			}
-		}
-	}()
-	quit := systray.AddMenuItem("退出", "退出 VPN Hub")
-	go func() {
-		for range quit.ClickedCh {
-			a.Quit()
-			return
-		}
-	}()
+	tr.newItem("全部启动", "连接所有网关", func() {
+		_, _ = a.manager.StartAll(false)
+		go a.tryEnableProxy()
+		a.scheduleRebuild()
+		a.updateTray()
+	})
+	tr.newItem("全部停止", "断开所有网关", func() {
+		_ = a.manager.StopAll()
+		a.scheduleRebuild()
+		go a.restoreProxyIfIdle()
+		a.updateTray()
+	})
 
-	tray.mu.Lock()
-	tray.started = true
-	tray.mu.Unlock()
+	systray.AddSeparator()
+	tr.newItem("打开主界面", "显示 VPN Hub 窗口", func() {
+		a.showWindow()
+	})
+	tr.newItem("恢复系统代理", "恢复原来的系统代理设置", func() {
+		if _, err := a.proxy.Restore(a.ownProxyPrefixes()); err == nil {
+			a.notify("info", "已恢复系统代理设置")
+			a.sendState()
+		}
+	})
+	tr.newItem("退出", "退出 VPN Hub", func() {
+		_, _ = a.Quit()
+	})
 
+	tr.mu.Lock()
+	tr.started = true
+	tr.mu.Unlock()
+
+	a.mu.Lock()
+	a.tray = tr
+	a.mu.Unlock()
 	a.updateTray()
+}
+
+// stop removes the tray icon from the system tray on shutdown.
+func (t *tray) stop() {
+	t.mu.Lock()
+	started := t.started
+	t.mu.Unlock()
+	if started {
+		systray.Quit()
+	}
+}
+
+// instanceStatus returns the current runtime status string of an instance.
+func (a *App) instanceStatus(id string) string {
+	if state, ok := a.runtimeStates()[id].(map[string]any); ok {
+		if status, _ := state["status"].(string); status != "" {
+			return status
+		}
+	}
+	return "stopped"
+}
+
+// trayStatusLabel formats the summary label shared by tooltip and first item.
+func trayStatusLabel(running, errored int) string {
+	switch {
+	case errored > 0:
+		return fmt.Sprintf("%d 个已连接 · %d 个异常", running, errored)
+	case running > 0:
+		return fmt.Sprintf("%d 个已连接", running)
+	default:
+		return "未连接"
+	}
+}
+
+// syncInstances updates the status item and instance menu items, adding new
+// instances and hiding deleted ones.
+func (t *tray) syncInstances(instances []config.Instance, statusOf func(string) string) {
+	running, errored := 0, 0
+	for _, inst := range instances {
+		switch statusOf(inst.ID) {
+		case "running":
+			running++
+		case "error":
+			errored++
+		}
+	}
+	summary := "VPN Hub · " + trayStatusLabel(running, errored)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.statusItem != nil {
+		t.statusItem.SetTitle(summary)
+	}
+	if t.setTooltip != nil {
+		t.setTooltip(summary)
+	}
+
+	keep := map[string]bool{}
+	for _, inst := range instances {
+		keep[inst.ID] = true
+		name := firstNonEmpty(inst.Name, "未命名")
+		status := statusOf(inst.ID)
+		label := statusText[status]
+		if label == "" {
+			label = "未知"
+		}
+		title := fmt.Sprintf("%s（%s）", name, label)
+		checked := status == "running" || status == "starting" || status == "auth"
+
+		item, exists := t.items[inst.ID]
+		if !exists {
+			if t.newItem == nil {
+				continue
+			}
+			instanceID := inst.ID
+			item = t.newItem(title, "连接 / 断开 "+name, func() {
+				t.app.toggleInstance(instanceID)
+			})
+			t.items[inst.ID] = item
+		}
+		item.Show()
+		item.SetTitle(title)
+		item.SetTooltip("连接 / 断开 " + name)
+		if checked {
+			item.Check()
+		} else {
+			item.Uncheck()
+		}
+	}
+	for id, item := range t.items {
+		if !keep[id] {
+			item.Hide()
+			delete(t.items, id)
+		}
+	}
 }
 
 // toggleInstance connects or disconnects a gateway from the tray menu.
 func (a *App) toggleInstance(id string) {
-	state := a.manager.RuntimeOf(id)
-	status, _ := state["status"].(string)
+	status := a.instanceStatus(id)
 	switch status {
 	case "running", "starting", "auth":
+		a.cancelAuthChallenges(id, "")
 		_ = a.manager.Stop(id)
 		go a.restoreProxyIfIdle()
 	default:
@@ -136,44 +237,26 @@ func (a *App) toggleInstance(id string) {
 	a.updateTray()
 }
 
-// updateTray refreshes the labels and the check marks of the tray menu.
+// updateTray refreshes the labels and check marks of the tray menu.
 func (a *App) updateTray() {
 	if a.store == nil {
 		return
 	}
-	running := 0
-	errored := 0
-	for _, inst := range a.store.Instances() {
-		state := a.manager.RuntimeOf(inst.ID)
-		status, _ := state["status"].(string)
-		if status == "running" {
-			running++
-		}
-		if status == "error" {
-			errored++
-		}
+	a.mu.Lock()
+	tr := a.tray
+	a.mu.Unlock()
+	if tr == nil {
+		return
 	}
-	label := "未连接"
-	switch {
-	case errored > 0:
-		label = fmt.Sprintf("%d 个已连接 · %d 个异常", running, errored)
-	case running > 0:
-		label = fmt.Sprintf("%d 个已连接", running)
-	}
-	systray.SetTooltip("VPN Hub · " + label)
-	systray.SetTitle("VPN Hub")
+	tr.syncInstances(a.store.Instances(), a.instanceStatus)
 }
 
-// loadTrayIcon reads the tray icon from disk.
+// loadTrayIcon returns the embedded ICO icon so it works regardless of CWD.
 func loadTrayIcon() []byte {
-	for _, candidate := range trayIconPaths {
-		if data, err := os.ReadFile(candidate); err == nil && len(data) > 0 {
-			return data
-		}
+	if len(trayIconICO) > 0 {
+		return trayIconICO
 	}
-	// Fall back to the icon next to the executable.
-	if exe, err := os.Executable(); err == nil {
-		candidate := filepath.Join(filepath.Dir(exe), "resources", "icon.png")
+	for _, candidate := range trayIconPaths {
 		if data, err := os.ReadFile(candidate); err == nil && len(data) > 0 {
 			return data
 		}

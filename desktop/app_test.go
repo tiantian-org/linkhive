@@ -147,12 +147,13 @@ func TestBeforeCloseHonoursCloseToTray(t *testing.T) {
 		t.Fatal("shouldHideOnClose must be true when closeToTray is enabled")
 	}
 
+	// Wails cannot recreate a destroyed native window while keeping the tray
+	// alive, so closeToTray=false also hides to tray rather than killing VPNs.
 	store.UpdateSettings(map[string]any{"closeToTray": false})
-	if app.shouldHideOnClose() {
-		t.Fatal("shouldHideOnClose must be false when closeToTray is disabled")
+	if !app.shouldHideOnClose() {
+		t.Fatal("shouldHideOnClose must keep the app running when closeToTray is disabled")
 	}
 
-	store.UpdateSettings(map[string]any{"closeToTray": true})
 	app.mu.Lock()
 	app.quitting = true
 	app.mu.Unlock()

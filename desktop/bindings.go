@@ -13,6 +13,7 @@ import (
 	"github.com/tiantian-org/linkhive/desktop/internal/config"
 	"github.com/tiantian-org/linkhive/desktop/internal/diagnostics"
 	"github.com/tiantian-org/linkhive/desktop/internal/hardid"
+	"github.com/tiantian-org/linkhive/desktop/internal/prelogin"
 	"github.com/tiantian-org/linkhive/desktop/internal/routing"
 )
 
@@ -67,7 +68,7 @@ func (a *App) CancelAuthCode(payload map[string]any) (map[string]any, error) {
 	delete(a.pendingAuth, id)
 	a.mu.Unlock()
 	if item != nil {
-		item.reject(fmt.Errorf("已取消动态口令输入"))
+		item.reject(prelogin.NewAuthError("AUTH_CANCELLED", "已取消动态口令输入", ""))
 		a.dismissAuthChallenge(id)
 	}
 	return map[string]any{"ok": true}, nil
@@ -75,6 +76,7 @@ func (a *App) CancelAuthCode(payload map[string]any) (map[string]any, error) {
 
 // SaveInstance creates or updates a gateway.
 func (a *App) SaveInstance(payload map[string]any) (map[string]any, error) {
+	a.ensureCore()
 	if payload == nil {
 		return nil, fmt.Errorf("参数不合法")
 	}
@@ -200,7 +202,8 @@ func (a *App) SaveInstance(payload map[string]any) (map[string]any, error) {
 
 // DeleteInstance removes a gateway and stops it.
 func (a *App) DeleteInstance(id string) (bool, error) {
-	a.cancelAuthChallenges(id, "应用窗口已关闭，请重新打开后重试")
+	a.ensureCore()
+	a.cancelAuthChallenges(id, "")
 	if a.manager != nil {
 		_ = a.manager.Stop(id)
 	}
@@ -214,6 +217,7 @@ func (a *App) DeleteInstance(id string) (bool, error) {
 
 // StartInstance connects a gateway.
 func (a *App) StartInstance(id string) (map[string]any, error) {
+	a.ensureCore()
 	if _, err := a.manager.Start(id, false); err != nil {
 		a.notify("error", err.Error())
 		return nil, err
@@ -225,7 +229,8 @@ func (a *App) StartInstance(id string) (map[string]any, error) {
 
 // StopInstance disconnects a gateway.
 func (a *App) StopInstance(id string) (bool, error) {
-	a.cancelAuthChallenges(id, "已取消动态口令输入")
+	a.ensureCore()
+	a.cancelAuthChallenges(id, "")
 	if err := a.manager.Stop(id); err != nil {
 		return false, err
 	}
@@ -236,7 +241,8 @@ func (a *App) StopInstance(id string) (bool, error) {
 
 // RestartInstance reconnects a gateway.
 func (a *App) RestartInstance(id string) (bool, error) {
-	a.cancelAuthChallenges(id, "已取消动态口令输入")
+	a.ensureCore()
+	a.cancelAuthChallenges(id, "")
 	if err := a.manager.Restart(id); err != nil {
 		return false, err
 	}
@@ -246,6 +252,7 @@ func (a *App) RestartInstance(id string) (bool, error) {
 
 // StartAll connects every enabled gateway.
 func (a *App) StartAll() (any, error) {
+	a.ensureCore()
 	results, err := a.manager.StartAll(false)
 	if err != nil {
 		return results, err
@@ -257,7 +264,8 @@ func (a *App) StartAll() (any, error) {
 
 // StopAll disconnects every gateway.
 func (a *App) StopAll() (bool, error) {
-	a.cancelAuthChallenges("", "已取消动态口令输入")
+	a.ensureCore()
+	a.cancelAuthChallenges("", "")
 	if err := a.manager.StopAll(); err != nil {
 		return false, err
 	}
@@ -341,7 +349,7 @@ func (a *App) ExtractHardid() (map[string]any, error) {
 
 // ImportHardid imports a device fingerprint from a JSON file.
 func (a *App) ImportHardid() (map[string]any, error) {
-	path, err := wailsruntime.OpenFileDialog(a.ctx, wailsruntime.OpenDialogOptions{
+	path, err := a.openFileDialog(wailsruntime.OpenDialogOptions{
 		Title: "选择设备特征码文件（JSON）",
 		Filters: []wailsruntime.FileFilter{
 			{DisplayName: "JSON (*.json)", Pattern: "*.json"},
@@ -410,14 +418,11 @@ func (a *App) SaveSettings(patch map[string]any) (map[string]any, error) {
 		a.proxyManual = ""
 		a.mu.Unlock()
 	}
-	if _, ok := cleaned["mcpEnabled"]; ok {
-		a.applyMCP()
-	}
-	if _, ok := cleaned["mcpPort"]; ok {
-		a.applyMCP()
-	}
-	if _, ok := cleaned["mcpAllowWrites"]; ok {
-		a.applyMCP()
+	_, mcpEnabledChanged := cleaned["mcpEnabled"]
+	_, mcpPortChanged := cleaned["mcpPort"]
+	_, mcpWritesChanged := cleaned["mcpAllowWrites"]
+	if mcpEnabledChanged || mcpPortChanged || mcpWritesChanged {
+		a.runApplyMCP()
 	}
 	a.scheduleRebuild()
 	go a.tryEnableProxy()
@@ -508,7 +513,7 @@ func (a *App) AISaveDiagnostics(hint string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	path, err := wailsruntime.SaveFileDialog(a.ctx, wailsruntime.SaveDialogOptions{
+	path, err := a.saveFileDialog(wailsruntime.SaveDialogOptions{
 		Title:           "保存 AI 诊断包",
 		DefaultFilename: bundle.Filename,
 		Filters: []wailsruntime.FileFilter{
@@ -573,7 +578,7 @@ func (a *App) MCPRotateToken() (map[string]any, error) {
 
 // ExportProfile writes a configuration bundle without credentials.
 func (a *App) ExportProfile() (map[string]any, error) {
-	path, err := wailsruntime.SaveFileDialog(a.ctx, wailsruntime.SaveDialogOptions{
+	path, err := a.saveFileDialog(wailsruntime.SaveDialogOptions{
 		Title:           "导出配置包（不含密码）",
 		DefaultFilename: fmt.Sprintf("vpn-hub-profile-%s.json", timeNow().Format("2006-01-02")),
 		Filters: []wailsruntime.FileFilter{
@@ -598,7 +603,7 @@ func (a *App) ExportProfile() (map[string]any, error) {
 
 // ImportProfile merges a configuration bundle into the current configuration.
 func (a *App) ImportProfile() (map[string]any, error) {
-	path, err := wailsruntime.OpenFileDialog(a.ctx, wailsruntime.OpenDialogOptions{
+	path, err := a.openFileDialog(wailsruntime.OpenDialogOptions{
 		Title: "导入配置包",
 		Filters: []wailsruntime.FileFilter{
 			{DisplayName: "JSON (*.json)", Pattern: "*.json"},
@@ -643,7 +648,9 @@ func (a *App) OpenLogs() (bool, error) {
 // OpenExternal opens an http(s) URL in the default browser.
 func (a *App) OpenExternal(url string) (bool, error) {
 	if strings.HasPrefix(url, "http://") || strings.HasPrefix(url, "https://") {
-		wailsruntime.BrowserOpenURL(a.ctx, url)
+		if ctx := a.getCtx(); ctx != nil {
+			wailsruntime.BrowserOpenURL(ctx, url)
+		}
 	}
 	return true, nil
 }
@@ -654,18 +661,34 @@ func (a *App) Quit() (bool, error) {
 	a.mu.Lock()
 	a.quitting = true
 	a.mu.Unlock()
-	wailsruntime.Quit(a.ctx)
+	if a.quitFn != nil {
+		a.quitFn()
+	} else if ctx := a.getCtx(); ctx != nil {
+		wailsruntime.Quit(ctx)
+	}
 	return true, nil
 }
 
 // ShowWindow brings the main window to the front.
 func (a *App) ShowWindow() (bool, error) {
-	if a.ctx == nil {
-		return true, nil
-	}
-	wailsruntime.WindowShow(a.ctx)
-	wailsruntime.WindowUnminimise(a.ctx)
+	a.showWindow()
 	return true, nil
+}
+
+func (a *App) openFileDialog(opts wailsruntime.OpenDialogOptions) (string, error) {
+	ctx := a.getCtx()
+	if ctx == nil {
+		return "", fmt.Errorf("应用窗口尚未就绪")
+	}
+	return wailsruntime.OpenFileDialog(ctx, opts)
+}
+
+func (a *App) saveFileDialog(opts wailsruntime.SaveDialogOptions) (string, error) {
+	ctx := a.getCtx()
+	if ctx == nil {
+		return "", fmt.Errorf("应用窗口尚未就绪")
+	}
+	return wailsruntime.SaveFileDialog(ctx, opts)
 }
 
 // diagnosticsBundle assembles the redacted diagnostic bundle.

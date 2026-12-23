@@ -37,7 +37,7 @@ func testState() map[string]any {
 			"backupExists": true, "proxyServer": "127.0.0.1:7897",
 		},
 		"pac": map[string]any{
-			"port": 18091,
+			"port":  18091,
 			"rules": map[string]any{"ranges": 4, "domains": 0, "manualIp": 0, "manualDomain": 0},
 			"bytes": 1024, "overlaps": []any{},
 		},

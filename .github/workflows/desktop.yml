@@ -14,6 +14,9 @@ on:
     paths:
       - "desktop/**"
       - "**/*.go"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/desktop.yml"
   workflow_dispatch:
 
 permissions: write-all
@@ -60,7 +63,34 @@ jobs:
 
       - name: Build installer and portable archive
         working-directory: desktop
+        env:
+          VERSION: ${{ github.event_name == 'release' && github.event.release.tag_name || '' }}
         run: node scripts/build-windows.mjs
+
+      - name: Smoke-check packaged artifacts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Get-ChildItem desktop/dist/VPNHub-Setup-*.exe | Select-Object -First 1
+          $zip = Get-ChildItem desktop/dist/VPNHub-*-portable.zip | Select-Object -First 1
+          if (-not $setup -or $setup.Length -le 0) { throw 'Setup installer missing or empty' }
+          if (-not $zip -or $zip.Length -le 0) { throw 'Portable zip missing or empty' }
+
+          $sevenZip = (Get-Command 7z -ErrorAction SilentlyContinue)?.Source
+          if (-not $sevenZip) { $sevenZip = 'C:\Program Files\7-Zip\7z.exe' }
+          $listing = (& $sevenZip l $setup.FullName | Out-String) -replace '\\', '/'
+          if ($listing -notmatch 'resources/bin/linkhive\.exe') { throw 'Installer is missing resources/bin/linkhive.exe' }
+          if ($listing -notmatch 'VPNHub\.exe') { throw 'Installer is missing VPNHub.exe' }
+
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [IO.Compression.ZipFile]::OpenRead($zip.FullName)
+          try {
+            $names = @($archive.Entries | ForEach-Object { $_.FullName -replace '\\', '/' })
+          } finally {
+            $archive.Dispose()
+          }
+          if ($names -notcontains 'VPNHub.exe') { throw 'Portable zip is missing VPNHub.exe' }
+          if ($names -notcontains 'resources/bin/linkhive.exe') { throw 'Portable zip is missing resources/bin/linkhive.exe' }
 
       - name: Upload artifacts
         if: github.event_name != 'release'

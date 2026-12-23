@@ -141,12 +141,12 @@ type Rules struct {
 
 // RuleCount summarizes the routing table.
 type RuleCount struct {
-	Ranges        int    `json:"ranges"`
-	Domains       int    `json:"domains"`
-	ManualIP      int    `json:"manualIp"`
-	ManualDomain  int    `json:"manualDomain"`
-	LocalDirect   int    `json:"localDirect"`
-	Fallback      string `json:"fallback"`
+	Ranges       int    `json:"ranges"`
+	Domains      int    `json:"domains"`
+	ManualIP     int    `json:"manualIp"`
+	ManualDomain int    `json:"manualDomain"`
+	LocalDirect  int    `json:"localDirect"`
+	Fallback     string `json:"fallback"`
 }
 
 // Resolution is the answer of the route preview.

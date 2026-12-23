@@ -328,11 +328,11 @@ func (s *Store) PublicState(extra map[string]any) map[string]any {
 	}
 
 	out := map[string]any{
-		"version":      state.Version,
-		"settings":     settingsMap,
+		"version":       state.Version,
+		"settings":      settingsMap,
 		"deviceProfile": device,
-		"instances":    instances,
-		"manualRules":  state.ManualRules,
+		"instances":     instances,
+		"manualRules":   state.ManualRules,
 	}
 	for key, value := range extra {
 		out[key] = value
@@ -619,48 +619,75 @@ func jsIntOr(value any, fallback int) int {
 	return fallback
 }
 
-// jsStringSlice converts a JSON value into a list of strings.
+// jsStringSlice converts a JSON value or Go string slice into a list of strings.
 func jsStringSlice(value any) []string {
-	items, ok := value.([]any)
-	if !ok {
+	switch items := value.(type) {
+	case []string:
+		return append([]string{}, items...)
+	case []any:
+		out := []string{}
+		for _, item := range items {
+			if text, ok := item.(string); ok {
+				out = append(out, text)
+			}
+		}
+		return out
+	default:
 		return []string{}
 	}
-	out := []string{}
-	for _, item := range items {
-		if text, ok := item.(string); ok {
-			out = append(out, text)
-		}
-	}
-	return out
 }
 
-// jsForwards converts a JSON value into the list of port forwards.
+// jsForwards converts a JSON value or Go forward slice into the list of port forwards.
 func jsForwards(value any) []Forward {
-	items, ok := value.([]any)
-	if !ok {
+	out := []Forward{}
+	switch items := value.(type) {
+	case []Forward:
+		for _, entry := range items {
+			forwardType := "tcp"
+			if entry.Type == "udp" {
+				forwardType = "udp"
+			}
+			out = append(out, Forward{Type: forwardType, LocalPort: entry.LocalPort, Remote: entry.Remote})
+		}
+		return out
+	case []map[string]any:
+		for _, entry := range items {
+			if forward, ok := forwardFromMap(entry); ok {
+				out = append(out, forward)
+			}
+		}
+		return out
+	case []any:
+		for _, item := range items {
+			entry, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			if forward, ok := forwardFromMap(entry); ok {
+				out = append(out, forward)
+			}
+		}
+		return out
+	default:
 		return []Forward{}
 	}
-	out := []Forward{}
-	for _, item := range items {
-		entry, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
-		localPort, ok := jsInteger(entry["localPort"])
-		if !ok {
-			continue
-		}
-		remote, ok := entry["remote"].(string)
-		if !ok {
-			continue
-		}
-		forwardType := "tcp"
-		if value, _ := entry["type"].(string); value == "udp" {
-			forwardType = "udp"
-		}
-		out = append(out, Forward{Type: forwardType, LocalPort: localPort, Remote: remote})
+}
+
+// forwardFromMap converts one raw port-forward map.
+func forwardFromMap(entry map[string]any) (Forward, bool) {
+	localPort, ok := jsInteger(entry["localPort"])
+	if !ok {
+		return Forward{}, false
 	}
-	return out
+	remote, ok := entry["remote"].(string)
+	if !ok {
+		return Forward{}, false
+	}
+	forwardType := "tcp"
+	if value, _ := entry["type"].(string); value == "udp" {
+		forwardType = "udp"
+	}
+	return Forward{Type: forwardType, LocalPort: localPort, Remote: remote}, true
 }
 
 // formatJSNumber renders a number the way JavaScript would.

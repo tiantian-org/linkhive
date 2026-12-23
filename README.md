@@ -14,7 +14,7 @@
 
 VPN Hub 是一个 Windows 桌面应用：把多个 EasyConnect / aTrust 网关聚合到一个应用里——每个网关一个独立代理进程（只监听 `127.0.0.1`），按登录后返回的内网资源自动生成 PAC，浏览器与系统自动分流。不用装多个客户端，也不用手动切代理。
 
-- **下载**：Release 页面获取 `VPNHub-Setup-x.y.z.exe`（安装版）或 `VPNHub-x.y.z-portable.exe`（绿色版）
+- **下载**：Release 页面获取 `VPNHub-Setup-x.y.z.exe`（安装版）或 `VPNHub-x.y.z-portable.zip`（绿色版，解压后运行 `VPNHub.exe`；两者均已内置 `resources/bin/linkhive.exe` 内核）
 - **详细文档**：[desktop/README.md](desktop/README.md)（快速上手、HID 设备特征码、端口转发、诊断包等）
 - **系统要求**：Windows 10 1803+ / Windows 11，x64
 

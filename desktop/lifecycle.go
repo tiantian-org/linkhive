@@ -3,44 +3,73 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 )
 
 // loginItemName is the value name of the Windows login item.
 const loginItemName = "VPN Hub"
 
-// applyLoginItem registers or removes the Windows login item.
-//
-// The Electron build used app.setLoginItemSettings with the arguments
-// "--hidden --autostart"; the Windows registry equivalent is the Run key of
-// the current user.
+// legacyLoginItemName is the Electron-era Run value that must be removed so old
+// and new builds do not start side by side.
+const legacyLoginItemName = "cn.zhaojiale.vpnhub"
+
+// applyLoginItem registers or removes the Windows login item and clears any
+// Electron-era auto start entry.
 func (a *App) applyLoginItem() {
-	if runtimeGOOS != "windows" {
-		return
-	}
 	if a.store == nil {
 		return
 	}
-	enabled := a.store.Settings().LaunchAtLogin
-	if err := setWindowsLoginItem(enabled); err != nil {
-		return
-	}
-}
-
-// setWindowsLoginItem writes or removes the Run key of the current user.
-func setWindowsLoginItem(enabled bool) error {
-	return windowsLoginItem(enabled)
-}
-
-// windowsLoginItem is implemented per platform.
-func windowsLoginItem(enabled bool) error {
 	exe, err := os.Executable()
 	if err != nil {
+		return
+	}
+	_ = applyLoginItemWith(exe, os.Getenv("VPN_HUB_ENABLE_LOGIN_ITEM"), runtimeGOOS, writeRunKey, a.store.Settings().LaunchAtLogin)
+}
+
+// loginItemCommand renders the Run key command without doubled backslashes.
+func loginItemCommand(exe string) string {
+	return commandLine(exe) + " --hidden --autostart"
+}
+
+// loginItemAllowed blocks Run key writes from dev/test executables unless
+// VPN_HUB_ENABLE_LOGIN_ITEM is set.
+func loginItemAllowed(exe string, env string, goos string) bool {
+	if goos != "windows" {
+		return false
+	}
+	if env != "" && env != "0" {
+		return true
+	}
+	lower := strings.ToLower(exe)
+	return !strings.Contains(lower, "go-build") &&
+		!strings.Contains(lower, `\temp\`) &&
+		!strings.Contains(lower, "/temp/") &&
+		!strings.HasSuffix(lower, "_test.exe")
+}
+
+// applyLoginItemWith applies the Run key update via the provided writer.
+func applyLoginItemWith(exe, env, goos string, write func(name, command string, enabled bool) error, launchAtLogin bool) error {
+	if !loginItemAllowed(exe, env, goos) {
+		return nil
+	}
+	if err := write(legacyLoginItemName, "", false); err != nil {
 		return err
 	}
-	command := strconv.Quote(exe) + " --hidden --autostart"
-	return writeRunKey(loginItemName, command, enabled)
+	return write(loginItemName, loginItemCommand(exe), launchAtLogin)
+}
+
+// shouldStartHidden mirrors the Electron hidden-start formula.
+func shouldStartHidden(args []string, startMinimized, launchAtLogin bool) bool {
+	hasHidden, hasAutostart := false, false
+	for _, arg := range args {
+		switch arg {
+		case "--hidden":
+			hasHidden = true
+		case "--autostart":
+			hasAutostart = true
+		}
+	}
+	return hasHidden || (startMinimized && launchAtLogin && hasAutostart)
 }
 
 // writeRunKey stores the auto start command in HKCU\...\Run.
@@ -51,7 +80,7 @@ func writeRunKey(name string, command string, enabled bool) error {
 // commandLine renders the auto start command line.
 func commandLine(exe string) string {
 	if strings.Contains(exe, " ") {
-		return strconv.Quote(exe)
+		return `"` + exe + `"`
 	}
 	return exe
 }

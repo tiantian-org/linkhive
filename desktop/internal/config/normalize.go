@@ -139,6 +139,9 @@ func NormalizeInstance(raw map[string]any) Instance {
 
 // normalizeExtraRoutes keeps the string entries of the extra routes list.
 func normalizeExtraRoutes(value any) []string {
+	if items, ok := value.([]string); ok {
+		return append([]string{}, items...)
+	}
 	items, ok := value.([]any)
 	if !ok {
 		return []string{}
@@ -154,29 +157,39 @@ func normalizeExtraRoutes(value any) []string {
 
 // normalizeForwards keeps the valid port forwards and trims their target.
 func normalizeForwards(value any) []Forward {
-	items, ok := value.([]any)
-	if !ok {
+	out := []Forward{}
+	if typed, ok := value.([]Forward); ok {
+		for _, entry := range typed {
+			forwardType := "tcp"
+			if entry.Type == "udp" {
+				forwardType = "udp"
+			}
+			out = append(out, Forward{Type: forwardType, LocalPort: entry.LocalPort, Remote: strings.TrimSpace(entry.Remote)})
+		}
+		return out
+	}
+	var items []any
+	switch typed := value.(type) {
+	case []any:
+		items = typed
+	case []map[string]any:
+		for _, entry := range typed {
+			items = append(items, entry)
+		}
+	default:
 		return []Forward{}
 	}
-	out := []Forward{}
 	for _, item := range items {
 		entry, ok := item.(map[string]any)
 		if !ok {
 			continue
 		}
-		localPort, ok := jsInteger(entry["localPort"])
+		forward, ok := forwardFromMap(entry)
 		if !ok {
 			continue
 		}
-		remote, ok := entry["remote"].(string)
-		if !ok {
-			continue
-		}
-		forwardType := "tcp"
-		if value, _ := entry["type"].(string); value == "udp" {
-			forwardType = "udp"
-		}
-		out = append(out, Forward{Type: forwardType, LocalPort: localPort, Remote: strings.TrimSpace(remote)})
+		forward.Remote = strings.TrimSpace(forward.Remote)
+		out = append(out, forward)
 	}
 	return out
 }
