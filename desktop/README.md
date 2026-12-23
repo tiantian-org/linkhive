@@ -21,8 +21,8 @@
 ## 安装
 
 - **安装版**：运行 `VPNHub-Setup-x.y.z.exe`，按向导安装（当前用户目录，无需管理员）。
-- **绿色版**：直接运行 `VPNHub-x.y.z-portable.exe`。
-- 系统要求：Windows 10 1803+ / Windows 11，x64。Windows 自带 `curl.exe`（用于兼容个别网关的 TLS 指纹要求）。
+- **绿色版**：解压 `VPNHub-x.y.z-portable.zip` 后直接运行 `VPNHub.exe`。
+- 系统要求：Windows 10 1803+ / Windows 11，x64（需要 WebView2 运行时，安装包会自动引导安装）。
 
 ## 快速上手
 
@@ -33,7 +33,7 @@
 3. 在添加窗口点「保存并连接」，或在首页点某条网关的「连接」。启用自动接管时，连接成功后浏览器可按规则访问内网。
 4. 需要暂停浏览器分流时，关闭首页的「系统代理」开关。已连接的 VPN 和端口转发继续工作。
 
-「更多设置 → 常用配置」可编辑网关与转发端口，并查看所选网关的连接日志；「分流与优先级」独立管理各网关优先级与资源、网段冲突、手动路由和路由测试；「设置」保留系统代理、启动常驻、AI 诊断与调试等全局选项。升级到 0.2.3 后会读取原配置目录，无需重新导入。
+「更多设置 → 常用配置」可编辑网关与转发端口，并查看所选网关的连接日志；「分流与优先级」独立管理各网关优先级与资源、网段冲突、手动路由和路由测试；「设置」保留系统代理、启动常驻、AI 诊断与调试等全局选项。升级到 0.3.0 后会自动读取原配置目录与原有加密密码，无需重新导入或重新填写密码。
 
 > 网关还要求短信或图形验证码时，本工具不接管这类验证：可先用官方客户端登录，在实例「高级」里粘贴会话 TWFID 作为手动会话（会过期，需更新）。动态口令（OTP）支持连接时弹窗输入。
 
@@ -106,7 +106,7 @@ Windows 只有一份系统代理设置：Clash 写「代理服务器 `127.0.0.1:
 
 ## 数据与安全
 
-- 密码、TOTP 密钥、手动会话、设备特征码使用 Windows DPAPI（Electron safeStorage）加密保存，与当前 Windows 用户和本应用绑定；换用户/换应用身份后需要重新填写。
+- 密码、TOTP 密钥、手动会话、设备特征码使用 Windows DPAPI 加密保存（同时兼容旧版 Electron `safeStorage` / OSCrypt 的 `v1:` 密文，升级后密码不会丢失），与当前 Windows 用户和本应用绑定；换用户/换应用身份后需要重新填写。
 - 所有代理只监听 `127.0.0.1`，不对外开放。
 - 运行日志自动对会话令牌打码；日常关闭「调试日志」，避免记录敏感内容。
 - 数据目录：`%APPDATA%\VPN Hub`（可在设置里查看）。卸载或删除该目录即可清除配置。
@@ -114,21 +114,27 @@ Windows 只有一份系统代理设置：Clash 写「代理服务器 `127.0.0.1:
 
 ## 开发与构建
 
-```bash
-# 1. 在仓库根目录构建代理内核
-go build -o desktop/resources/bin/linkhive.exe .
+桌面壳是独立的 Go 子模块（`desktop/go.mod`），界面沿用原生 HTML/CSS/JS，无需 npm 依赖。
 
-# 2. 构建并运行桌面端
+```bash
+# 1. 校验
+go test ./...                   # 仓库根目录：内核单测
+
 cd desktop
-npm install
-npm test          # 单元测试（路由/PAC/TOTP/配置）
-npm start         # 开发运行
-npm run dist      # 构建 NSIS 安装包 + 绿色版，输出到 desktop/dist
+go test ./...                   # 桌面壳单测
+node --test scripts/hub-bridge.test.mjs   # window.hub 契约测试
+
+# 2. 本地调试（需先安装 Wails CLI: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.4）
+go build -trimpath -ldflags "-s -w" -o resources/bin/linkhive.exe .   # 在仓库根目录执行
+cd desktop && wails dev
+
+# 3. 一键构建 Windows 安装包 + 绿色版（输出到 desktop/dist）
+cd desktop && node scripts/build-windows.mjs
 ```
 
-- 界面：Electron + 原生 HTML/CSS/JS，无远程内容。
+- 界面：Wails v2 + 原生 HTML/CSS/JS，无远程内容；`scripts/hub-bridge.js` 把 `window.hub` 桥接到 `window.go.main.App`。
 - 代理核心：内置本项目 [LinkHive](../README.md)（AGPL-3.0）可执行文件 `linkhive.exe`，以 `-config` 独立进程启动。
-- 兼容网关 TLS 指纹：登录阶段调用 Windows 自带 `curl.exe`。
+- 兼容网关 TLS 指纹：登录阶段使用 uTLS（Chrome ClientHello + X25519MLKEM768），不再依赖系统 `curl.exe`。
 
 ## 免责声明
 

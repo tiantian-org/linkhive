@@ -30,8 +30,7 @@ graph_code.jpg
 *.log
 *.pcap
 
-# Desktop (Electron)
+# Desktop shell
 desktop/node_modules/
 desktop/dist/
-desktop/dist-build*/
 desktop/resources/bin/

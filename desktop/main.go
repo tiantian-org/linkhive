@@ -1,0 +1,44 @@
+// Command VPNHub is the desktop shell of VPN Hub.
+//
+// The VPN kernel (linkhive) stays a separate process; this binary only manages
+// it, serves the local PAC file and talks to the renderer through the Wails
+// bindings.
+package main
+
+import (
+	"embed"
+	"log"
+
+	"github.com/wailsapp/wails/v2"
+	"github.com/wailsapp/wails/v2/pkg/options"
+	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+)
+
+//go:embed all:frontend/dist
+var assets embed.FS
+
+func main() {
+	app := NewApp()
+
+	err := wails.Run(&options.App{
+		Title:            "VPN Hub - 多 VPN 聚合助手",
+		Width:            1180,
+		Height:           780,
+		MinWidth:         960,
+		MinHeight:        640,
+		BackgroundColour: &options.RGBA{R: 244, G: 244, B: 240, A: 255},
+		AssetServer:      &assetserver.Options{Assets: assets},
+		SingleInstanceLock: &options.SingleInstanceLock{
+			UniqueId:               "cn.zhaojiale.vpnhub",
+			OnSecondInstanceLaunch: app.onSecondInstance,
+		},
+		OnStartup:     app.startup,
+		OnDomReady:    app.domReady,
+		OnBeforeClose: app.beforeClose,
+		OnShutdown:    app.shutdown,
+		Bind:          []interface{}{app},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+}

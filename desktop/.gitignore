@@ -1,9 +1,18 @@
-node_modules/
-dist/
-dist-build/
-.e2e/
-.uitest/
-.packaged/
+# Wails build output
+/frontend/dist/*
+!/frontend/dist/.gitkeep
+/frontend/wailsjs/
+/build/bin/
+/build/appicon.png
+/build/windows/info.json
+/build/windows/wails.exe.manifest
+/build/windows/installer/wails_tools.nsh
+/build/windows/installer/tmp/
+
+# Bundled VPN kernel binary
+/resources/bin/
+
+# Installer artifacts
+/dist/
+
 *.log
-.electron-dist*/
-.npmrc

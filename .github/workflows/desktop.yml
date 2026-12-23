@@ -32,36 +32,35 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: ^1.25
+          # Wails v2.17.4 and x/sys v0.51.0 require >= 1.26.
+          go-version: '1.27.4'
           cache: true
+          cache-dependency-path: |
+            go.sum
+            desktop/go.sum
 
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: desktop/package-lock.json
 
-      - name: Build kernel
+      - name: Install Wails CLI
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.4
+
+      - name: Add NSIS to PATH
+        shell: pwsh
         run: |
-          VERSION_FLAGS=""
-          if [ "${{ github.event_name }}" = "release" ]; then
-            VERSION_FLAGS="-X main.linkhiveVersion=${{ github.event.release.tag_name }}"
-          fi
-          mkdir -p desktop/resources/bin
-          go build -trimpath -ldflags "-s -w ${VERSION_FLAGS}" -o desktop/resources/bin/linkhive.exe .
+          $nsis = 'C:\Program Files (x86)\NSIS'
+          if (Test-Path $nsis) {
+            Add-Content -Path $env:GITHUB_PATH -Value $nsis
+          } else {
+            choco install nsis -y --no-progress
+            Add-Content -Path $env:GITHUB_PATH -Value $nsis
+          }
 
-      - name: Install dependencies
+      - name: Build installer and portable archive
         working-directory: desktop
-        run: npm ci
-
-      - name: Test
-        working-directory: desktop
-        run: npm test
-
-      - name: Build installer
-        working-directory: desktop
-        run: npm run dist
+        run: node scripts/build-windows.mjs
 
       - name: Upload artifacts
         if: github.event_name != 'release'
@@ -70,7 +69,7 @@ jobs:
           name: vpnhub-windows
           path: |
             desktop/dist/VPNHub-Setup-*.exe
-            desktop/dist/VPNHub-*-portable.exe
+            desktop/dist/VPNHub-*-portable.zip
 
       - name: Upload release assets
         if: github.event_name == 'release'
@@ -79,4 +78,4 @@ jobs:
         run: |
           gh release upload --clobber "${{ github.event.release.tag_name }}" \
             desktop/dist/VPNHub-Setup-*.exe \
-            desktop/dist/VPNHub-*-portable.exe
+            desktop/dist/VPNHub-*-portable.zip

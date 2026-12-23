@@ -1,0 +1,18 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "VPNHub",
+  "outputfilename": "VPNHub",
+  "frontend:install": "",
+  "frontend:build": "node ../scripts/prepare-frontend.mjs",
+  "author": {
+    "name": "zhaojiale",
+    "email": ""
+  },
+  "info": {
+    "companyName": "zhaojiale",
+    "productName": "VPN Hub",
+    "productVersion": "0.3.0",
+    "copyright": "Copyright © 2026 zhaojiale",
+    "comments": "多 VPN 聚合助手"
+  }
+}

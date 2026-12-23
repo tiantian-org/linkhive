@@ -13,8 +13,15 @@ Source code for the bundled version is available in this repository. The
 wrapper application launches the binary as a separate process and communicates
 only through its documented configuration and local proxy interfaces.
 
-## Electron, koffi, smol-toml
+## Wails, uTLS, systray
 
-- Electron — MIT License — https://github.com/electron/electron
-- koffi — MIT License — https://github.com/Koromix/koffi
-- smol-toml — BSD-2-Clause — https://github.com/squirrelchat/smol-toml
+- Wails v2 — MIT License — https://github.com/wailsapp/wails
+- uTLS — BSD-3-Clause — https://github.com/refraction-networking/utls
+- getlantern/systray — MIT License — https://github.com/getlantern/systray
+- golang.org/x/sys — BSD-3-Clause — https://cs.opensource.google/go/x/sys
+
+## Historical Electron build
+
+Releases up to 0.2.3 were built with Electron and koffi; the 0.3.0 desktop
+shell replaced them with Wails v2. The configuration format and DPAPI-encrypted
+secrets written by the earlier build remain compatible.
