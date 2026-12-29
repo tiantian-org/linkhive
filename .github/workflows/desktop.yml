@@ -18,6 +18,12 @@ on:
       - "go.sum"
       - ".github/workflows/desktop.yml"
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional tag to publish desktop packages to (creates a Latest release via GITHUB_TOKEN without triggering other release workflows)'
+        type: string
+        required: false
+        default: ''
 
 permissions: write-all
 
@@ -64,7 +70,7 @@ jobs:
       - name: Build installer and portable archive
         working-directory: desktop
         env:
-          VERSION: ${{ github.event_name == 'release' && github.event.release.tag_name || '' }}
+          VERSION: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.release_tag || '' }}
         run: node scripts/build-windows.mjs
 
       - name: Smoke-check packaged artifacts
@@ -102,11 +108,19 @@ jobs:
             desktop/dist/VPNHub-*-portable.zip
 
       - name: Upload release assets
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || inputs.release_tag != ''
         env:
+          GH_TOKEN: ${{ github.token }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          gh release upload --clobber "${{ github.event.release.tag_name }}" \
+          set -euo pipefail
+          TAG="${{ github.event.release.tag_name || inputs.release_tag }}"
+          if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "${{ github.repository }}" --target "${{ github.sha }}" --latest \
+              --title "VPN Hub $TAG" --notes "Desktop packages (Windows, macOS arm64/amd64). macOS packages are ad-hoc signed; see 首次打开说明.html inside the DMG on first launch." \
+              || gh release view "$TAG" --repo "${{ github.repository }}"
+          fi
+          gh release upload --clobber "$TAG" --repo "${{ github.repository }}" \
             desktop/dist/VPNHub-Setup-*.exe \
             desktop/dist/VPNHub-*-portable.zip
 
@@ -148,7 +162,7 @@ jobs:
       - name: Build DMG and ZIP
         working-directory: desktop
         env:
-          VERSION: ${{ github.event_name == 'release' && github.event.release.tag_name || '' }}
+          VERSION: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.release_tag || '' }}
         run: node scripts/build-macos.mjs --arch ${{ matrix.arch }}
 
       - name: Smoke-check packaged artifacts
@@ -170,10 +184,18 @@ jobs:
             desktop/dist/VPNHub-*-mac.zip
 
       - name: Upload release assets
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || inputs.release_tag != ''
         env:
+          GH_TOKEN: ${{ github.token }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          gh release upload --clobber "${{ github.event.release.tag_name }}" \
+          set -euo pipefail
+          TAG="${{ github.event.release.tag_name || inputs.release_tag }}"
+          if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "${{ github.repository }}" --target "${{ github.sha }}" --latest \
+              --title "VPN Hub $TAG" --notes "Desktop packages (Windows, macOS arm64/amd64). macOS packages are ad-hoc signed; see 首次打开说明.html inside the DMG on first launch." \
+              || gh release view "$TAG" --repo "${{ github.repository }}"
+          fi
+          gh release upload --clobber "$TAG" --repo "${{ github.repository }}" \
             desktop/dist/VPNHub-*-mac.dmg \
             desktop/dist/VPNHub-*-mac.zip
