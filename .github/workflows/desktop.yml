@@ -109,3 +109,71 @@ jobs:
           gh release upload --clobber "${{ github.event.release.tag_name }}" \
             desktop/dist/VPNHub-Setup-*.exe \
             desktop/dist/VPNHub-*-portable.zip
+
+  build-mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            arch: arm64
+          - os: macos-15-intel
+            arch: amd64
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout codebase
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: true
+          cache-dependency-path: |
+            go.sum
+            desktop/go.sum
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install Wails CLI
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.4
+
+      - name: Build DMG and ZIP
+        working-directory: desktop
+        env:
+          VERSION: ${{ github.event_name == 'release' && github.event.release.tag_name || '' }}
+        run: node scripts/build-macos.mjs --arch ${{ matrix.arch }}
+
+      - name: Smoke-check packaged artifacts
+        run: |
+          set -euo pipefail
+          dmg=$(ls desktop/dist/VPNHub-*-${{ matrix.arch }}-mac.dmg | head -n 1)
+          zip=$(ls desktop/dist/VPNHub-*-${{ matrix.arch }}-mac.zip | head -n 1)
+          test -s "$dmg"
+          test -s "$zip"
+          zipinfo -1 "$zip" | grep -F 'VPN Hub.app/Contents/Resources/bin/linkhive'
+
+      - name: Upload artifacts
+        if: github.event_name != 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: vpnhub-macos-${{ matrix.arch }}
+          path: |
+            desktop/dist/VPNHub-*-mac.dmg
+            desktop/dist/VPNHub-*-mac.zip
+
+      - name: Upload release assets
+        if: github.event_name == 'release'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload --clobber "${{ github.event.release.tag_name }}" \
+            desktop/dist/VPNHub-*-mac.dmg \
+            desktop/dist/VPNHub-*-mac.zip

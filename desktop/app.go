@@ -308,7 +308,13 @@ func (a *App) beforeClose(ctx context.Context) bool {
 	if a.hideWindowFn != nil {
 		a.hideWindowFn()
 	} else if ctx != nil {
-		wailsruntime.WindowHide(ctx)
+		if runtimeGOOS == "darwin" {
+			// Hiding the whole app (not just orderOut on the window) lets a Dock
+			// icon click unhide it natively on macOS.
+			wailsruntime.Hide(ctx)
+		} else {
+			wailsruntime.WindowHide(ctx)
+		}
 	}
 	return true
 }
@@ -391,6 +397,9 @@ func (a *App) showWindow() {
 		return
 	}
 	if ctx := a.getCtx(); ctx != nil {
+		if runtimeGOOS == "darwin" {
+			wailsruntime.Show(ctx)
+		}
 		wailsruntime.WindowShow(ctx)
 		wailsruntime.WindowUnminimise(ctx)
 	}
@@ -404,9 +413,15 @@ func (a *App) binaryPath() string {
 	}
 	exe, err := os.Executable()
 	if err == nil {
-		candidate := filepath.Join(filepath.Dir(exe), "resources", "bin", name)
-		if _, statErr := os.Stat(candidate); statErr == nil {
-			return candidate
+		candidates := []string{
+			filepath.Join(filepath.Dir(exe), "resources", "bin", name),
+			// macOS .app bundle: Contents/MacOS/<bin> -> Contents/Resources/bin/linkhive.
+			filepath.Join(filepath.Dir(exe), "..", "Resources", "bin", name),
+		}
+		for _, candidate := range candidates {
+			if _, statErr := os.Stat(candidate); statErr == nil {
+				return candidate
+			}
 		}
 	}
 	if candidate := filepath.Join("resources", "bin", name); func() bool {
@@ -540,6 +555,7 @@ func (a *App) stateSnapshot() (map[string]any, error) {
 	}
 
 	extra := map[string]any{
+		"platform":      runtimeGOOS,
 		"runtime":       runtimeState,
 		"proxy":         proxy,
 		"pac":           pac,

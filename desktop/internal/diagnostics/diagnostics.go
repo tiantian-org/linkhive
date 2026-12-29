@@ -60,21 +60,30 @@ func RedactSensitive(text string, secrets []string, homeDir string) string {
 
 // BuildPrompt builds the Chinese prompt for the AI troubleshooting assistant.
 func BuildPrompt(hint string) string {
+	return BuildPromptFor(hint, "windows")
+}
+
+// BuildPromptFor builds the Chinese prompt tailored to the target OS.
+func BuildPromptFor(hint string, platform string) string {
 	issue := strings.TrimSpace(hint)
 	if issue == "" {
 		issue = "请根据诊断包判断是否有异常。"
 	} else {
 		issue = "我遇到的问题是：" + issue
 	}
+	osName := "Windows"
+	if platform == "darwin" {
+		osName = "macOS"
+	}
 	return strings.Join([]string{
-		"你是 VPN Hub 的排障助手。VPN Hub 是一个基于 LinkHive 的桌面工具：每个 VPN 网关启动一个本地代理进程（只监听 127.0.0.1），登录后按网关返回的资源生成 PAC，自动接管 Windows 系统代理；支持 EasyConnect / aTrust、密码 / 设备特征码（HID）/ TOTP 登录。",
+		"你是 VPN Hub 的排障助手。VPN Hub 是一个基于 LinkHive 的桌面工具：每个 VPN 网关启动一个本地代理进程（只监听 127.0.0.1），登录后按网关返回的资源生成 PAC，自动接管 " + osName + " 系统代理；支持 EasyConnect / aTrust、密码 / 设备特征码（HID）/ TOTP 登录。",
 		"",
 		issue,
 		"",
 		"下面是一份脱敏诊断包。请按以下要求分析：",
 		"1. 先用 2-4 句话总结当前状态（哪些实例在线/异常，系统代理是否接管）。",
 		"2. 按可能性从高到低列出原因，并引用诊断包中的具体证据（状态、错误信息、日志关键字）。",
-		"3. 给出逐步可执行的修复操作（优先在 VPN Hub 界面或 Windows 设置中完成），每一步写明预期结果。",
+		"3. 给出逐步可执行的修复操作（优先在 VPN Hub 界面或 " + osName + " 设置中完成），每一步写明预期结果。",
 		"4. 如果信息不足，只列出需要补充的一两项信息；不要索要密码、TWFID、设备特征码、短信/动态验证码等凭据。",
 		"5. 不要建议关闭杀毒软件/防火墙、安装来源不明的软件，或违反单位网络管理规定的操作。",
 		"6. 用中文回答，保持简洁。",
@@ -115,6 +124,9 @@ func BuildBundle(input BundleInput) Bundle {
 	platform := input.Env.Platform
 	if platform == "" {
 		platform = "windows"
+	}
+	if platform == "darwin" {
+		platform = "macOS"
 	}
 	lines = append(lines, fmt.Sprintf("- 系统：%s %s %s · %s", platform, input.Env.Release, input.Env.Arch, shell))
 	lines = append(lines, "- 数据目录："+redact(asString(state["dataDir"])))
@@ -275,7 +287,7 @@ func BuildBundle(input BundleInput) Bundle {
 	}
 
 	markdown := redact(strings.Join(lines, "\n"))
-	prompt := BuildPrompt(input.Hint)
+	prompt := BuildPromptFor(input.Hint, input.Env.Platform)
 	return Bundle{
 		Prompt:   prompt,
 		Markdown: markdown,

@@ -332,6 +332,9 @@ func (a *App) GetPacPreview() (string, error) {
 func (a *App) ExtractHardid() (map[string]any, error) {
 	profile, err := hardid.Extract()
 	if err != nil || profile == nil {
+		if runtimeGOOS == "darwin" {
+			return nil, fmt.Errorf("未能获取设备特征码：本机序列号、MAC 和官方客户端缓存/日志均读取失败。可在设置中手动导入特征码文件。")
+		}
 		return nil, fmt.Errorf("未能获取设备特征码：官方客户端缓存/日志不可用，本机计算也失败。请检查 Windows 管理接口是否可用。")
 	}
 	payload := hardidProfileToMap(profile)

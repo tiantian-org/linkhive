@@ -1140,7 +1140,7 @@ function viewSettings() {
   wrap.append(el('section', { class: 'section' }, [
     el('div', { class: 'section-head' }, [el('div', { class: 'section-title', text: '启动与常驻' })]),
     el('div', { class: 'set-group' }, [
-      switchRow('开机自启动', '登录 Windows 后自动在托盘运行。', s.launchAtLogin, async (e) => {
+      switchRow('开机自启动', S.platform === 'darwin' ? '登录 macOS 后自动启动（窗口隐藏运行，点 Dock 图标恢复）。' : '登录 Windows 后自动在托盘运行。', s.launchAtLogin, async (e) => {
         await api('saveSettings', { launchAtLogin: e.target.checked });
         toast('success', '已保存');
       }),
@@ -1148,10 +1148,15 @@ function viewSettings() {
         await api('saveSettings', { autoConnect: e.target.checked });
         toast('success', '已保存');
       }),
-      switchRow('关闭窗口最小化到托盘', '关闭窗口不断开连接。', s.closeToTray, async (e) => {
-        await api('saveSettings', { closeToTray: e.target.checked });
-        toast('success', '已保存');
-      }),
+      switchRow(
+        S.platform === 'darwin' ? '关闭窗口后驻留后台' : '关闭窗口最小化到托盘',
+        S.platform === 'darwin' ? '关闭窗口隐藏到 Dock，不断开连接；点 Dock 图标恢复。' : '关闭窗口不断开连接。',
+        s.closeToTray,
+        async (e) => {
+          await api('saveSettings', { closeToTray: e.target.checked });
+          toast('success', '已保存');
+        },
+      ),
       switchRow('调试日志', '记录详细日志，仅排查问题时开启。', s.debugLogs, async (e) => {
         await api('saveSettings', { debugLogs: e.target.checked });
         toast('success', '已保存，重连后生效');
@@ -1215,7 +1220,7 @@ function viewSettings() {
           el('div', { class: 'd', text: '其他 VPN 虚拟网卡抢占路由时使用；留空自动。' }),
         ]),
         el('div', { class: 'ctl' }, [
-          el('input', { class: 'input', id: 'set-bind-interface', style: 'width:180px', value: s.bindInterface || '', placeholder: '例如：WLAN' }),
+          el('input', { class: 'input', id: 'set-bind-interface', style: 'width:180px', value: s.bindInterface || '', placeholder: S.platform === 'darwin' ? '例如：en0' : '例如：WLAN' }),
           el('button', {
             class: 'btn small',
             onclick: async () => { await api('saveSettings', { bindInterface: $('#set-bind-interface').value.trim() }); toast('success', '已保存，重连后生效'); },
@@ -1271,7 +1276,7 @@ function viewSettings() {
       el('br'),
       '基于开源的 LinkHive（AGPL-3.0）。仅用于本人拥有合法授权的网络与账号；使用第三方客户端可能违反单位网络管理规定。',
       el('br'),
-      '密码与设备特征码使用 Windows DPAPI 加密保存；所有代理仅监听 127.0.0.1。',
+      (S.platform === 'darwin' ? 'macOS 版本凭据保存在本机数据目录（尚未接入系统钥匙串）；所有代理仅监听 127.0.0.1。' : '密码与设备特征码使用 Windows DPAPI 加密保存；所有代理仅监听 127.0.0.1。'),
     ]),
   ]));
 

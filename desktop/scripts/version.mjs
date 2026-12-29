@@ -99,3 +99,50 @@ export function findMissingEntries(listingText, required) {
     return !lines.some((line) => pattern.test(line));
   });
 }
+
+export function parseMacArch(argv = process.argv.slice(2), defaultArch = process.arch) {
+  const normalize = (value) => {
+    const v = String(value || '').trim().toLowerCase();
+    if (v === 'arm64' || v === 'aarch64') return 'arm64';
+    if (v === 'amd64' || v === 'x64' || v === 'x86_64') return 'amd64';
+    throw new Error(`Invalid macOS arch "${value}"; expected arm64 or amd64/x64`);
+  };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--arch') {
+      if (i + 1 >= argv.length || argv[i + 1].startsWith('--')) {
+        throw new Error('--arch requires arm64 or amd64');
+      }
+      return normalize(argv[i + 1]);
+    }
+    if (arg.startsWith('--arch=')) return normalize(arg.slice('--arch='.length));
+  }
+  return normalize(defaultArch);
+}
+
+export function wailsMacBuildArgs(cleanVersion, arch) {
+  return [
+    'build',
+    '-clean',
+    '-platform', `darwin/${arch}`,
+    '-o', 'VPNHub',
+    '-ldflags', `-X main.appVersion=${cleanVersion}`,
+  ];
+}
+
+export function resolveMacArtifactPaths(desktopRoot, cleanVersion, arch) {
+  const buildBinDir = join(desktopRoot, 'build', 'bin');
+  const appBundle = join(buildBinDir, 'VPN Hub.app');
+  return {
+    kernelOut: join(desktopRoot, 'resources', 'bin', 'linkhive'),
+    kernelInBundle: join(appBundle, 'Contents', 'Resources', 'bin', 'linkhive'),
+    appBundle,
+    appExec: join(appBundle, 'Contents', 'MacOS', 'VPNHub'),
+    dmgOut: join(desktopRoot, 'dist', `VPNHub-${cleanVersion}-${arch}-mac.dmg`),
+    zipOut: join(desktopRoot, 'dist', `VPNHub-${cleanVersion}-${arch}-mac.zip`),
+  };
+}
+
+export function wailsAppBundleBuiltPath(desktopRoot) {
+  return join(desktopRoot, 'build', 'bin', 'VPNHub.app');
+}

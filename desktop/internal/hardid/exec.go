@@ -71,8 +71,11 @@ func powerShellPath() string {
 // defaultCommandRunner runs a command with a five second timeout and without
 // opening a console window.
 func defaultCommandRunner(name string, args []string) (string, error) {
-	if runtime.GOOS != "windows" {
-		return "", errors.New("hardid: 本机信息只能在 Windows 上读取")
+	if runtime.GOOS != "windows" && runtime.GOOS != "darwin" {
+		return "", errors.New("hardid: 本机信息只能在 Windows 或 macOS 上读取")
+	}
+	if runtime.GOOS != "windows" && strings.HasSuffix(strings.ToLower(name), "powershell.exe") {
+		return "", errors.New("hardid: macOS 不使用 PowerShell")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

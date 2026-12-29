@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -276,6 +277,9 @@ func ParseFile(path string) (*Profile, error) {
 // Extract reads the fingerprint of the local machine. The official client
 // cache and the official client log win over the calculated value.
 func Extract() (*Profile, error) {
+	if runtime.GOOS == "darwin" {
+		return extractDarwin(cachedHardidCandidates(), logRoots(), ecAgentLogPaths(), commandRunner)
+	}
 	return extractWith(cachedHardidCandidates(), logRoots(), commandRunner)
 }
 
@@ -345,6 +349,15 @@ func cachedHardidCandidates() []string {
 	if dir := os.Getenv("APPDATA"); dir != "" {
 		candidates = append(candidates, filepath.Join(dir, "Sangfor", "SSL", "hardid.xml"))
 	}
+	if runtime.GOOS == "darwin" {
+		candidates = append(candidates, "/Library/Sangfor/SSL/hardid.xml")
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			candidates = append(candidates,
+				filepath.Join(home, "Library", "Sangfor", "SSL", "hardid.xml"),
+				filepath.Join(home, "Library", "Application Support", "Sangfor", "SSL", "hardid.xml"),
+			)
+		}
+	}
 	return uniqueStrings(candidates)
 }
 
@@ -356,6 +369,12 @@ func logRoots() []string {
 	}
 	if dir := os.Getenv("ProgramData"); dir != "" {
 		roots = append(roots, filepath.Join(dir, "Sangfor", "SSL", "Log"))
+	}
+	if runtime.GOOS == "darwin" {
+		roots = append(roots, "/Library/Sangfor/SSL/Log")
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			roots = append(roots, filepath.Join(home, "Library", "Sangfor", "SSL", "Log"))
+		}
 	}
 	return roots
 }
@@ -506,8 +525,26 @@ func readDefaultRouteMAC(runner CommandRunner) (string, []byte, bool) {
 	if err != nil {
 		return "", nil, false
 	}
+	if runtime.GOOS == "darwin" {
+		if runner != nil {
+			if out, runErr := runner("/sbin/route", []string{"-n", "get", "default"}); runErr == nil {
+				if name := parseRouteInterface(out); name != "" {
+					for _, item := range interfaces {
+						if item.Name == name && len(item.HardwareAddr) > 0 {
+							if mac, raw, ok := NormalizeMAC(item.HardwareAddr.String()); ok {
+								return mac, raw, true
+							}
+						}
+					}
+				}
+			}
+		}
+	}
 	for _, item := range interfaces {
 		if item.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		if runtime.GOOS == "darwin" && isVirtualInterfaceName(item.Name) {
 			continue
 		}
 		if len(item.HardwareAddr) == 0 {
@@ -518,6 +555,27 @@ func readDefaultRouteMAC(runner CommandRunner) (string, []byte, bool) {
 		}
 	}
 	return "", nil, false
+}
+
+func isVirtualInterfaceName(name string) bool {
+	lower := strings.ToLower(name)
+	for _, prefix := range []string{"utun", "bridge", "awdl", "llw", "tun", "tap", "gif", "stf", "ipsec"} {
+		if strings.HasPrefix(lower, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+var routeInterfaceRe = regexp.MustCompile(`(?m)^\s*interface:\s*(\S+)`)
+
+// parseRouteInterface extracts the interface name from `route -n get default`.
+func parseRouteInterface(out string) string {
+	m := routeInterfaceRe.FindStringSubmatch(out)
+	if m == nil {
+		return ""
+	}
+	return m[1]
 }
 
 // readDiskSerial reads the serial number of the first disk drive.

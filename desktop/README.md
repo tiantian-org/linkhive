@@ -9,10 +9,10 @@
 - 多实例同时在线：每个网关独立 SOCKS5 / HTTP 代理，只监听 `127.0.0.1`
 - 少配置：常用网关一键预设；粘贴登录地址自动解析主机/端口；端口、名称、优先级自动分配；保存后自动连接
 - 自动登录：账号密码、设备特征码（HID / hardid，连接时自动从官方客户端读取）、TOTP 动态令牌（专用 OTP App 无法导出密钥时，连接会自动弹窗要求输入）
-- 自动分流：读取网关资源列表生成 PAC，写入 Windows 系统代理；退出时恢复原设置
+- 自动分流：读取网关资源列表生成 PAC，写入系统代理（Windows 注册表 PAC / macOS 各网络服务自动代理）；退出时恢复原设置
 - 代理切换：首页「网络代理」右侧的「系统代理」开关可接管或恢复原系统代理设置
 - 网段冲突可控：范围更具体优先；同样范围时按实例优先级（0-100）决出；也可用「手动路由」强制指定
-- 托盘常驻 / 开机自启 / 关窗不断线
+- 托盘常驻（Windows）/ Dock 常驻（macOS 点红叉隐藏整个应用，点 Dock 图标恢复）/ 开机自启 / 关窗不断线
 - 端口转发：把内网数据库等 TCP/UDP 服务映射到本机端口
 - 分发友好：导出/导入配置包（不含密码与设备特征码）；安装版 / 绿色版
 - AI 诊断：一键生成脱敏诊断包 + 排障提示词，粘贴给任意 AI 分析
@@ -20,15 +20,17 @@
 
 ## 安装
 
-- **安装版**：运行 `VPNHub-Setup-x.y.z.exe`，按向导安装（当前用户目录，无需管理员）。
-- **绿色版**：解压 `VPNHub-x.y.z-portable.zip` 后直接运行 `VPNHub.exe`（压缩包内已包含 `resources/bin/linkhive.exe` 内核，请整目录解压使用）。
-- 系统要求：Windows 10 1803+ / Windows 11，x64（需要 WebView2 运行时，安装包会自动引导安装）。
+- **Windows 安装版**：运行 `VPNHub-Setup-x.y.z.exe`，按向导安装（当前用户目录，无需管理员）。
+- **Windows 绿色版**：解压 `VPNHub-x.y.z-portable.zip` 后直接运行 `VPNHub.exe`（压缩包内已包含 `resources/bin/linkhive.exe` 内核，请整目录解压使用）。
+- **macOS**：打开 `VPNHub-x.y.z-<arch>-mac.dmg`，把「VPN Hub」拖入「应用程序」（或解压 `.zip` 后使用）。内核已内置在 `VPN Hub.app/Contents/Resources/bin/linkhive`。安装包未做 Apple 开发者签名/公证，首次打开需放行一次（DMG 窗口内附双击可看的 `首次打开说明.html`）：macOS 15 起请双击一次后到 **系统设置 → 隐私与安全性 → 底部「安全性」→「仍要打开」**，或在终端执行 `xattr -dr com.apple.quarantine "/Applications/VPN Hub.app"`（无需 sudo）。
+- 系统要求：Windows 10 1803+ / Windows 11 x64（WebView2 运行时，安装包会引导安装）；macOS 11+（Apple Silicon arm64 或 Intel amd64，使用系统自带 WebKit，无需额外运行时）。
 
 ## 快速上手
 
 1. 打开应用后，已配置的网关直接显示在首页。添加新网关时可在首页空列表中选择常用网关，或在「更多设置 → 常用配置」左侧点「+ 添加」。
-2. **设备特征码（HID）不用手动配置**：连接时如果网关要求，优先使用官方 EasyConnect 客户端已生成的值（读取 `C:\ProgramData\Sangfor\SSL\hardid.xml`，按官方 RC4/哈希校验；无缓存时读客户端日志）。
-   - 本机没装官方客户端时，会按官方算法用本机硬件信息计算：硬盘序列号 → 默认路由网卡 MAC → 卷序列号 → 主机名（与官方顺序一致）。
+2. **设备特征码（HID）不用手动配置**：连接时如果网关要求，优先使用官方 EasyConnect 客户端已生成的值（Windows 读取 `C:\ProgramData\Sangfor\SSL\hardid.xml` 及客户端日志；macOS 读取 `hardid.xml` 或 `/Library/Logs/Sangfor/EasyConnect/ECAgent.log`）。
+   - Windows 本机没装官方客户端时按原算法计算：硬盘序列号 → 默认路由网卡 MAC → 卷序列号 → 主机名。
+   - macOS 未装官方客户端时按官方 Mac 客户端算法本地计算：硬件序列号（IOKit）MD5 与 `networksetup -getmacaddress` 硬件 MAC 的 MD5 混合后再取 MD5（已验证与官方 `ECAgent` 输出完全一致）。
    - 特征码与电脑绑定，不能复制到别的电脑；换电脑会在新电脑上重新获取或计算。
 3. 在添加窗口点「保存并连接」，或在首页点某条网关的「连接」。启用自动接管时，连接成功后浏览器可按规则访问内网。
 4. 需要暂停浏览器分流时，关闭首页的「系统代理」开关。已连接的 VPN 和端口转发继续工作。
@@ -106,10 +108,10 @@ Windows 只有一份系统代理设置：Clash 写「代理服务器 `127.0.0.1:
 
 ## 数据与安全
 
-- 密码、TOTP 密钥、手动会话、设备特征码使用 Windows DPAPI 加密保存（同时兼容旧版 Electron `safeStorage` / OSCrypt 的 `v1:` 密文，升级后密码不会丢失），与当前 Windows 用户和本应用绑定；换用户/换应用身份后需要重新填写。
+- Windows 下密码、TOTP 密钥、手动会话、设备特征码使用 DPAPI 加密保存（同时兼容旧版 Electron `safeStorage` / OSCrypt 的 `v1:` 密文）。macOS 版本目前使用本地混淆/明文标记存储（尚未接入钥匙串 Keychain），请妥善保管数据目录。
 - 所有代理只监听 `127.0.0.1`，不对外开放。
 - 运行日志自动对会话令牌打码；日常关闭「调试日志」，避免记录敏感内容。
-- 数据目录：`%APPDATA%\VPN Hub`（可在设置里查看）。卸载或删除该目录即可清除配置。
+- 数据目录：Windows 为 `%APPDATA%\VPN Hub`，macOS 为 `~/Library/Application Support/VPN Hub`（可用环境变量 `VPN_HUB_DATA_DIR` 覆盖）。卸载或删除该目录即可清除配置。
 - 「恢复原设置」按钮可随时还原系统代理；异常退出后下次启动也会自动恢复上次接管前的设置。
 
 ## 开发与构建
@@ -131,10 +133,15 @@ cd desktop && wails dev
 
 # 3. 一键构建 Windows 安装包 + 绿色版（输出到 desktop/dist；支持 --version v0.3.1 或 VERSION 环境变量）
 cd desktop && node scripts/build-windows.mjs
+
+# 4. 一键构建 macOS DMG + ZIP（当前机器原生架构；可加 --arch arm64 或 --arch amd64）
+#    需要本机安装 Go >= 1.26 与 Xcode 命令行工具（xcode-select --install）
+cd desktop && node scripts/build-macos.mjs
 ```
 
 - 界面：Wails v2 + 原生 HTML/CSS/JS，无远程内容；`scripts/hub-bridge.js` 把 `window.hub` 桥接到 `window.go.main.App`。
-- 代理核心：内置本项目 [LinkHive](../README.md)（AGPL-3.0）可执行文件 `linkhive.exe`，以 `-config` 独立进程启动。安装版与绿色版均从 `VPNHub.exe` 旁的 `resources/bin/linkhive.exe` 加载内核；`wails dev` 下内核查找回退覆盖 `<cwd>/resources/bin` 与 `desktop/resources/bin`（因此请先在仓库根目录执行上面的内核编译命令）。
+- 代理核心：内置本项目 [LinkHive](../README.md)（AGPL-3.0）可执行文件，以独立进程启动。Windows 从 `VPNHub.exe` 旁的 `resources/bin/linkhive.exe` 加载；macOS `.app` 从 `Contents/Resources/bin/linkhive` 加载；`wails dev` 下回退查找 `<cwd>/resources/bin`（macOS 构建命令 `CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -o desktop/resources/bin/linkhive .`）。
+- macOS 平台细节：界面用系统 WKWebView（与 Windows 的 WebView2 同属 Wails v2，非 Electron）；系统代理通过 `networksetup` 对全部启用网络服务写入 PAC 并备份/恢复原静态代理开关，冲突保护基于 `scutil --proxy`；开机自启通过用户 LaunchAgent（仅对已安装的非临时 `.app` 生效）；因 `getlantern/systray` 与 Wails 的 `NSApplication` 冲突，macOS 下不启用托盘图标，改用原生应用隐藏 + Dock 恢复。
 - 兼容网关 TLS 指纹：登录阶段使用 uTLS（Chrome ClientHello + X25519MLKEM768），不再依赖系统 `curl.exe`。
 
 ## 免责声明

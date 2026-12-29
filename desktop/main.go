@@ -9,6 +9,7 @@ import (
 	"embed"
 	"log"
 	"os"
+	"runtime"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -32,14 +33,15 @@ func main() {
 	}
 
 	err := wails.Run(&options.App{
-		Title:            "VPN Hub - 多 VPN 聚合助手",
-		Width:            1180,
-		Height:           780,
-		MinWidth:         960,
-		MinHeight:        640,
-		StartHidden:      shouldStartHidden(os.Args, startMinimized, launchAtLogin),
-		BackgroundColour: &options.RGBA{R: 244, G: 244, B: 240, A: 255},
-		AssetServer:      &assetserver.Options{Assets: assets},
+		Title:             "VPN Hub - 多 VPN 聚合助手",
+		HideWindowOnClose: runtime.GOOS == "darwin",
+		Width:             1180,
+		Height:            780,
+		MinWidth:          960,
+		MinHeight:         640,
+		StartHidden:       shouldStartHidden(os.Args, startMinimized, launchAtLogin),
+		BackgroundColour:  &options.RGBA{R: 244, G: 244, B: 240, A: 255},
+		AssetServer:       &assetserver.Options{Assets: assets},
 		SingleInstanceLock: &options.SingleInstanceLock{
 			UniqueId:               "cn.zhaojiale.vpnhub",
 			OnSecondInstanceLaunch: app.onSecondInstance,

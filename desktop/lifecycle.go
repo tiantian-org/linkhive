@@ -23,6 +23,10 @@ func (a *App) applyLoginItem() {
 	if err != nil {
 		return
 	}
+	if runtimeGOOS == "darwin" {
+		_ = applyLaunchAgentWith(exe, os.Getenv("VPN_HUB_ENABLE_LOGIN_ITEM"), launchAgentDir(), a.store.Settings().LaunchAtLogin)
+		return
+	}
 	_ = applyLoginItemWith(exe, os.Getenv("VPN_HUB_ENABLE_LOGIN_ITEM"), runtimeGOOS, writeRunKey, a.store.Settings().LaunchAtLogin)
 }
 
@@ -34,6 +38,19 @@ func loginItemCommand(exe string) string {
 // loginItemAllowed blocks Run key writes from dev/test executables unless
 // VPN_HUB_ENABLE_LOGIN_ITEM is set.
 func loginItemAllowed(exe string, env string, goos string) bool {
+	if goos == "darwin" {
+		lower := strings.ToLower(exe)
+		if env != "" && env != "0" {
+			return !strings.Contains(lower, "go-build")
+		}
+		return strings.Contains(lower, ".app/contents/macos/") &&
+			!strings.Contains(lower, "go-build") &&
+			!strings.Contains(lower, "/temp/") &&
+			!strings.HasPrefix(lower, "/var/folders/") &&
+			!strings.HasPrefix(lower, "/private/var/folders/") &&
+			!strings.HasPrefix(lower, "/tmp/") &&
+			!strings.HasPrefix(lower, "/private/tmp/")
+	}
 	if goos != "windows" {
 		return false
 	}
