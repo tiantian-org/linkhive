@@ -300,21 +300,25 @@ func (a *App) shouldHideOnClose() bool {
 	return !a.isQuitting()
 }
 
-// beforeClose hides the window instead of quitting while the app is running.
+// beforeClose hides the window on Windows/Linux instead of quitting while the
+// app is running. On macOS, HideWindowOnClose already handles red-button window
+// closes natively ([NSApp hide:nil]) without calling OnBeforeClose, so any
+// OnBeforeClose call here is a real app-level Quit (menu Quit, Cmd+Q, Dock Quit)
+// and must be allowed through.
 func (a *App) beforeClose(ctx context.Context) bool {
+	if runtimeGOOS == "darwin" {
+		a.mu.Lock()
+		a.quitting = true
+		a.mu.Unlock()
+		return false
+	}
 	if !a.shouldHideOnClose() {
 		return false
 	}
 	if a.hideWindowFn != nil {
 		a.hideWindowFn()
 	} else if ctx != nil {
-		if runtimeGOOS == "darwin" {
-			// Hiding the whole app (not just orderOut on the window) lets a Dock
-			// icon click unhide it natively on macOS.
-			wailsruntime.Hide(ctx)
-		} else {
-			wailsruntime.WindowHide(ctx)
-		}
+		wailsruntime.WindowHide(ctx)
 	}
 	return true
 }

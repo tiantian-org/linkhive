@@ -557,6 +557,10 @@ func TestLoginItemCommandAndMigration(t *testing.T) {
 }
 
 func TestBeforeCloseKeepsRunningInTrayUnlessQuitting(t *testing.T) {
+	origGOOS := runtimeGOOS
+	runtimeGOOS = "windows"
+	defer func() { runtimeGOOS = origGOOS }()
+
 	app := newIsolatedApp(t)
 	hidden := 0
 	app.hideWindowFn = func() { hidden++ }
@@ -574,6 +578,28 @@ func TestBeforeCloseKeepsRunningInTrayUnlessQuitting(t *testing.T) {
 	app.mu.Unlock()
 	if prevented := app.beforeClose(app.getCtx()); prevented {
 		t.Fatal("beforeClose must not prevent close while quitting")
+	}
+}
+
+func TestBeforeCloseDarwinNeverBlocksAppQuit(t *testing.T) {
+	origGOOS := runtimeGOOS
+	runtimeGOOS = "darwin"
+	defer func() { runtimeGOOS = origGOOS }()
+
+	app := newIsolatedApp(t)
+	hidden := 0
+	app.hideWindowFn = func() { hidden++ }
+
+	// On macOS HideWindowOnClose handles window-close natively; beforeClose is
+	// only invoked for menu Quit / Cmd+Q / Dock Quit and must allow termination.
+	if prevented := app.beforeClose(nil); prevented {
+		t.Fatal("beforeClose must not block macOS app-level Quit")
+	}
+	if hidden != 0 {
+		t.Fatalf("darwin app quit should not hide window first, hidden=%d", hidden)
+	}
+	if !app.isQuitting() {
+		t.Fatal("darwin beforeClose must mark app quitting for shutdown")
 	}
 }
 
