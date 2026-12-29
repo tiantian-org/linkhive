@@ -64,6 +64,28 @@ function assertContents(actualEntriesText, required, label) {
   }
 }
 
+export function canExecuteTargetArch(targetArch, hostProcessArch = process.arch) {
+  const target = parseMacArch(['--arch', targetArch], 'arm64');
+  const host = parseMacArch([], hostProcessArch);
+  return target === host;
+}
+
+export function lipoArchName(goArch) {
+  const normalized = parseMacArch(['--arch', goArch], 'arm64');
+  return normalized === 'amd64' ? 'x86_64' : normalized;
+}
+
+export function lipoArchMatches(lipoOutput, expectedArch) {
+  return String(lipoOutput).trim().split(/\s+/).includes(lipoArchName(expectedArch));
+}
+
+function verifyBinaryArch(binaryPath, expectedArch, label) {
+  const out = capture('/usr/bin/lipo', ['-archs', binaryPath], desktopRoot);
+  if (!lipoArchMatches(out, expectedArch)) {
+    throw new Error(`${label} architecture mismatch: expected ${expectedArch}, lipo reported ${out.trim()}`);
+  }
+}
+
 export const guideFileName = '首次打开说明.html';
 
 export function firstOpenGuideHtml() {
@@ -160,8 +182,25 @@ export function firstOpenGuideHtml() {
 
 export async function verifyMountedDmg(dmgPath, arch) {
   const mountDir = await mkdtemp(join(tmpdir(), 'vpnhub-dmg-mnt-'));
+  let attached = false;
   try {
-    capture('hdiutil', ['attach', '-nobrowse', '-readonly', '-mountpoint', mountDir, dmgPath], desktopRoot);
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const result = spawnSync('hdiutil', ['attach', '-nobrowse', '-readonly', '-mountpoint', mountDir, dmgPath], {
+        cwd: desktopRoot,
+        stdio: 'inherit',
+        shell: false,
+      });
+      if (result.status === 0) {
+        attached = true;
+        break;
+      }
+      if (attempt < 3) {
+        spawnSync('/bin/sleep', ['2']);
+      }
+    }
+    if (!attached) {
+      throw new Error(`Failed to mount DMG after retries: ${dmgPath}`);
+    }
     const mountedApp = join(mountDir, 'VPN Hub.app');
     const mountedKernel = join(mountedApp, 'Contents', 'Resources', 'bin', 'linkhive');
     if (!existsSync(join(mountedApp, 'Contents', 'MacOS', 'VPNHub'))) {
@@ -173,13 +212,20 @@ export async function verifyMountedDmg(dmgPath, arch) {
     if (!existsSync(join(mountDir, guideFileName))) {
       throw new Error(`Mounted DMG is missing ${guideFileName}`);
     }
-    const versionOutput = capture(mountedKernel, ['--version'], mountDir).trim();
-    console.log(`[build-macos] bundled kernel in DMG (${arch}): ${versionOutput}`);
+    verifyBinaryArch(mountedKernel, arch, 'DMG bundled kernel');
+    if (canExecuteTargetArch(arch)) {
+      const versionOutput = capture(mountedKernel, ['--version'], mountDir).trim();
+      console.log(`[build-macos] bundled kernel in DMG (${arch}): ${versionOutput}`);
+    } else {
+      console.log(`[build-macos] cross-built DMG kernel (${arch}) verified via lipo`);
+    }
   } finally {
-    try {
-      capture('hdiutil', ['detach', '-force', mountDir], desktopRoot);
-    } catch (error) {
-      console.warn(`[build-macos] warning: failed to detach DMG mountpoint ${mountDir}: ${error.message}`);
+    if (attached) {
+      try {
+        capture('hdiutil', ['detach', '-force', mountDir], desktopRoot);
+      } catch (error) {
+        console.warn(`[build-macos] warning: failed to detach DMG mountpoint ${mountDir}: ${error.message}`);
+      }
     }
     await rm(mountDir, { recursive: true, force: true });
   }
@@ -246,8 +292,14 @@ async function main() {
   await cp(paths.kernelOut, paths.kernelInBundle);
   await chmod(paths.kernelInBundle, 0o755);
   run('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', paths.appBundle], desktopRoot);
-  const kernelVersionOutput = capture(paths.kernelInBundle, ['--version'], desktopRoot).trim();
-  console.log(`[build-macos] bundled kernel: ${kernelVersionOutput}`);
+  verifyBinaryArch(paths.appExec, arch, 'App executable');
+  verifyBinaryArch(paths.kernelInBundle, arch, 'Bundled kernel');
+  if (canExecuteTargetArch(arch)) {
+    const kernelVersionOutput = capture(paths.kernelInBundle, ['--version'], desktopRoot).trim();
+    console.log(`[build-macos] bundled kernel: ${kernelVersionOutput}`);
+  } else {
+    console.log(`[build-macos] cross-built ${arch} app and kernel verified via lipo`);
+  }
 
   // 4. ZIP via ditto (preserves symlinks, modes and resource forks).
   run('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', paths.appBundle, paths.zipOut], desktopRoot);

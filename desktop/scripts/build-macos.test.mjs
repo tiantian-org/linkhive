@@ -7,7 +7,22 @@ import {
   resolveMacArtifactPaths,
   wailsMacBuildArgs,
 } from './version.mjs';
-import { firstOpenGuideHtml, guideFileName } from './build-macos.mjs';
+import { canExecuteTargetArch, firstOpenGuideHtml, guideFileName, lipoArchMatches } from './build-macos.mjs';
+
+test('canExecuteTargetArch allows only host-matching architectures', () => {
+  assert.equal(canExecuteTargetArch('arm64', 'arm64'), true);
+  assert.equal(canExecuteTargetArch('amd64', 'x64'), true);
+  assert.equal(canExecuteTargetArch('amd64', 'arm64'), false);
+  assert.equal(canExecuteTargetArch('arm64', 'x64'), false);
+});
+
+test('lipoArchMatches maps Go arch names to Mach-O/lipo arch names', () => {
+  assert.equal(lipoArchMatches('arm64\n', 'arm64'), true);
+  assert.equal(lipoArchMatches('x86_64 arm64', 'arm64'), true);
+  assert.equal(lipoArchMatches('x86_64\n', 'amd64'), true);
+  assert.equal(lipoArchMatches('x86_64', 'arm64'), false);
+  assert.equal(lipoArchMatches('arm64', 'amd64'), false);
+});
 
 test('parseMacArch normalizes aliases and CLI flags', () => {
   assert.equal(parseMacArch([], 'arm64'), 'arm64');
